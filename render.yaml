@@ -1,8 +1,8 @@
 # Render blueprint. Keep this file at the top of your GitHub repo, then:
 # Render dashboard -> New -> Blueprint -> pick the repo.
 #
-# The server is plain Python and needs no packages, so Render runs it directly.
-# No Dockerfile is read, so a missing one cannot stop the build.
+# The server is plain Python and needs no packages, so there is no install
+# step to fail. Render runs `python host/app.py` directly and reads no Dockerfile.
 #
 # The key and the port are set here. Every other setting keeps its default in
 # host/app.py: OpenRouter, https://openrouter.ai/api/v1, deepseek/deepseek-chat,
@@ -13,7 +13,9 @@ services:
     name: raphael-host
     runtime: python
     plan: free                 # 0.1 CPU, 512 MB, no card needed
-    buildCommand: pip install -r requirements.txt   # nothing to install
+    # Print the repo top, then install nothing. This cannot fail, and the
+    # deploy log then shows which files arrived.
+    buildCommand: "ls -A1; echo '--- host ---'; ls -A1 host 2>/dev/null; echo 'no packages to install'"
     startCommand: python host/app.py
     healthCheckPath: /healthz
     envVars:
