@@ -1,0 +1,2 @@
+# The Raphael server is plain Python. It needs no packages.
+# This file is here so Render's Python build step has nothing to guess.
