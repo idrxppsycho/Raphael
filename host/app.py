@@ -31,8 +31,28 @@ from urllib.parse import urlparse
 
 try:                       # when this file is imported as part of a package
     from .page import render as render_page
-except ImportError:        # when it is run as a plain script
-    from page import render as render_page
+except (ImportError, SyntaxError):   # when it is run as a plain script
+    try:
+        from page import render as render_page
+    except (ImportError, SyntaxError):   # page.py missing or half sent
+        def render_page(model="", **_):
+            """A plain page, so a missing page.py cannot stop the server."""
+            esc = (str(model).replace("&", "&amp;").replace("<", "&lt;")
+                   .replace(">", "&gt;").replace('"', "&quot;"))
+            return (
+                "<!doctype html><html lang='en'><meta charset='utf-8'>"
+                "<meta name='viewport' content='width=device-width, initial-scale=1'>"
+                "<title>Raphael</title>"
+                "<body style='margin:0;padding:2.5rem;background:#03070d;color:#f8f0dc;"
+                "font:16px/1.6 system-ui,sans-serif'>"
+                "<h1 style='font-weight:500;letter-spacing:.18em;text-transform:uppercase;"
+                "font-size:15px;color:#f0c860'>Raphael is awake</h1>"
+                "<p>The model answers on <code>%s</code>.</p>"
+                "<p>The status page file <code>host/page.py</code> did not reach the"
+                " server, or could not be read. This is the plain page. Chat still"
+                " works.</p>"
+                "</body></html>" % esc
+            )
 
 # ------------------------------------------------------------------ settings
 # Base address of an OpenAI-style provider. Any of these work.

@@ -42,7 +42,7 @@ To make a file you can send to other people, go to Step 5. It builds
 | Part | What it does |
 | --- | --- |
 | `host/app.py` | The online model server. It answers the app in place of Ollama. |
-| `requirements.txt` | Tells Render's Python build that the server needs no packages. |
+| `requirements.txt` | Says the server needs no packages. Render does not read it now. |
 | `tools/prepare-app.py` | Points your existing file at that server and makes the app-side changes. One command. |
 | `tools/check-server.py` | Asks your live server every question the app asks. |
 | `tools/check-repo.py` | Finds a missing file in your GitHub repo before Render builds. |
@@ -130,7 +130,8 @@ instance hours a month, which covers one service that stays awake all month.
    Finder hides the `.github` folder. Press Cmd + Shift + . to see it. It holds
    the two workflows, so upload it too. GitHub Desktop always includes it.
 2. In Render: New -> Blueprint -> pick the repository. It reads `render.yaml`
-   and runs the server with Python.
+   and runs the server with Python. There is no install step, so a missing
+   package file cannot stop it.
 3. Paste `UPSTREAM_KEY` when Render asks. The other values are already set.
 4. Wait for the green "Live". Your address looks like
    `https://raphael-host.onrender.com`.
@@ -144,7 +145,8 @@ Render builds from your GitHub repo, not from this folder. Your repo is
 private, so I cannot look inside it. Look at the repo page first.
 
 1. Open `https://github.com/your-name/Raphael`. The top of that page must show
-   `render.yaml`, `requirements.txt` and the `host` folder.
+   `render.yaml` and the `host` folder. The build log also lists them: it
+   prints the top of the repo, then installs nothing.
 2. If it shows one folder instead, such as `Raphael/`, the files are one level
    too deep. Set Root Directory to `Raphael` in Render (Settings -> Build &
    Deploy), or move the files up in the repo.
@@ -155,7 +157,8 @@ private, so I cannot look inside it. Look at the repo page first.
 | What the build said | Why |
 | --- | --- |
 | `open Dockerfile: no such file or directory` | The old `render.yaml` built with Docker, and the repo has no `Dockerfile`. |
-| `can't open file 'host/app.py'` | The files are one folder too deep. |
+| `Could not open requirements file: … 'requirements.txt'` | The old `render.yaml` ran `pip install`, and the repo has no `requirements.txt`. |
+| `can't open file 'host/app.py'` | `host/app.py` is missing, or the files sit one folder too deep. |
 | `render.yaml` not found | The repo has no `render.yaml` at the top. In a browser upload, press Cmd + Shift + . so `.github` goes too. |
 
 A service that started as Docker may refuse to become Python. If the sync
@@ -360,10 +363,13 @@ Both builds are unsigned, so the systems warn about an unknown developer.
   name, the provider, the round trip and whether the key is set. It never shows
   the key. It fits a laptop window (1366 x 768 and up) and phones from 360 px
   wide, with no scrolling. The oldest, smallest phones scroll a little.
-- `tools/check-repo.py` passed on this folder, and on a copy that held only
-  the four files Render needs. It named a copy with the files one folder too
-  deep, and a copy with a fake key in `README.md`. A missing test file or app
-  file is a note, not a stop.
+- `tools/check-repo.py` passed on this folder. It named a copy with the files
+  one folder too deep, a copy with no `host/app.py`, a copy whose start command
+  named a file that was not there, and a copy with a fake key in `README.md`.
+  A missing test file or app file is a note, not a stop.
+- The server runs without `host/page.py`, or with half of it: I hid that file,
+  then cut it short, and both times the chat address answered, on a plain page
+  that says why.
 - `render.yaml` parses, and its start command works. Run from the folder root,
   `python host/app.py` answered `/healthz`, `/api/version` and `/` with 200.
 - `tools/check-server.py` passed against a local server with a fake provider.

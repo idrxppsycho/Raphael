@@ -11,10 +11,11 @@ missing there, the build stops with one line, such as
 
     failed to read dockerfile: open Dockerfile: no such file or directory
 
-Only four files must be at the top of the repo for the server to run:
-render.yaml, requirements.txt, host/app.py and host/page.py.
+Only two files must be at the top of the repo for the server to run:
+render.yaml and host/app.py. Without host/page.py the page still opens, plain.
+requirements.txt is not read at all.
 
-This script checks those four. It also names the common upload mistake (every
+This script checks those files. It also names the common upload mistake (every
 file one folder too deep), reads the runtime out of render.yaml, and looks for
 a key that must never be in the repo.
 
@@ -30,12 +31,16 @@ PASS, FAIL, NOTE = "PASS", "FAIL", "NOTE"
 FAILLIST = []
 NOTELIST = []
 
-# The four files Render reads. Without them the build fails or the app cannot start.
-SERVER = [
+# Without these two, the build stops or nothing starts.
+NEEDED = [
     ("render.yaml", "Render reads this to create the service."),
-    ("requirements.txt", "Render's Python build reads this."),
     ("host/app.py", "The server itself."),
-    ("host/page.py", "The status page the server shows."),
+]
+
+# The server starts without these. A missing one is a note, not a stop.
+SOFT = [
+    ("host/page.py", "the page looks plain without it"),
+    ("requirements.txt", "Render runs no pip install, so it is not read"),
 ]
 
 # Good to have, but Render does not read them. A missing one is only a note.
@@ -85,7 +90,7 @@ def nested_folder(root, missing):
 
 
 def check_server_files(root):
-    for name, why in SERVER:
+    for name, why in NEEDED:
         path = root / name
         if path.is_file() and path.stat().st_size > 0:
             say(PASS, name, "%d bytes" % path.stat().st_size)
@@ -93,11 +98,17 @@ def check_server_files(root):
             say(FAIL, name, "the file is empty. " + why)
         else:
             say(FAIL, name, "missing. " + why)
+    for name, why in SOFT:
+        path = root / name
+        if path.is_file() and path.stat().st_size > 0:
+            say(PASS, name, "%d bytes" % path.stat().st_size)
+        else:
+            say(NOTE, name, "missing. The server runs anyway: " + why + ".")
 
 
 def check_nesting(root):
     """Return True when everything sits one folder too deep."""
-    missing = [name for name, _ in SERVER if not (root / name).exists()]
+    missing = [name for name, _ in NEEDED if not (root / name).exists()]
     if not missing:
         return False
     child = nested_folder(root, missing)
@@ -143,10 +154,15 @@ def check_blueprint(root):
             ". This repo is set up for the python runtime.")
         return
     say(PASS, "render.yaml runtime", "python")
-    if start:
-        say(PASS, "render.yaml start", start.group(1))
-    else:
+    if not start:
         say(FAIL, "render.yaml startCommand", "missing. Add: startCommand: python host/app.py")
+        return
+    say(PASS, "render.yaml start", start.group(1))
+    # A start command that names a file which is not here cannot start.
+    named = re.match(r"(?:python3?|py)\s+(-\S+\s+)?(\S+)", start.group(1))
+    target = named.group(2) if named else ""
+    if target.endswith(".py") and not (root / target).is_file():
+        say(FAIL, "the file in startCommand", target + " is not here")
 
 
 def check_secrets(root):
