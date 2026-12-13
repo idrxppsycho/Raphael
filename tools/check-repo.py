@@ -1,0 +1,199 @@
+#!/usr/bin/env python3
+"""
+Will Render build this repo?
+
+    python3 tools/check-repo.py                    # the folder this file is in
+    python3 tools/check-repo.py ~/Desktop/Raphael  # any copy
+    python3 tools/check-repo.py Raphael            # a fresh git clone
+
+Render builds from your GitHub repo, not from your computer. If a file is
+missing there, the build stops with one line, such as
+
+    failed to read dockerfile: open Dockerfile: no such file or directory
+
+Only four files must be at the top of the repo for the server to run:
+render.yaml, requirements.txt, host/app.py and host/page.py.
+
+This script checks those four. It also names the common upload mistake (every
+file one folder too deep), reads the runtime out of render.yaml, and looks for
+a key that must never be in the repo.
+
+Exit code 0 means Render can build it. 1 means something to fix.
+Plain Python 3, no packages, no key.
+"""
+
+import re
+import sys
+from pathlib import Path
+
+PASS, FAIL, NOTE = "PASS", "FAIL", "NOTE"
+FAILLIST = []
+NOTELIST = []
+
+# The four files Render reads. Without them the build fails or the app cannot start.
+SERVER = [
+    ("render.yaml", "Render reads this to create the service."),
+    ("requirements.txt", "Render's Python build reads this."),
+    ("host/app.py", "The server itself."),
+    ("host/page.py", "The status page the server shows."),
+]
+
+# Good to have, but Render does not read them. A missing one is only a note.
+EXTRAS = [
+    ("tools/prepare-app.py", "points the app at the server"),
+    ("tools/check-server.py", "checks the live server"),
+    ("tests/smoke.py", "tests the server code"),
+    ("packaging/build-macos.sh", "builds the .dmg"),
+    ("packaging/build-windows.ps1", "builds the .exe"),
+    (".github/workflows/build-apps.yml", "builds both apps in the cloud"),
+    (".github/workflows/keepalive.yml", "keeps the free server awake"),
+    ("README.md", "the instructions"),
+    (".gitignore", "keeps build output and keys out of the repo"),
+]
+
+APP_FILES = [
+    (("canonraph-*.py", "Raphael-*.py"), "the macOS app"),
+    (("canonraph-*.ps1", "Raphael-*.ps1"), "the Windows app"),
+]
+
+SECRET = re.compile(r"sk-or-v1-[A-Za-z0-9]{8,}|sk-ant-[A-Za-z0-9_-]{8,}")
+
+
+def say(kind, name, detail=""):
+    print(("%-4s  %s%s" % (kind, name, ("  " + detail) if detail else "")).rstrip())
+    if kind == FAIL:
+        FAILLIST.append(name)
+    elif kind == NOTE:
+        NOTELIST.append(name)
+
+
+def text_of(path):
+    try:
+        return path.read_text(encoding="utf-8", errors="replace")
+    except OSError:
+        return ""
+
+
+def nested_folder(root, missing):
+    """A child folder that holds the files the top of the repo should hold."""
+    for child in sorted(root.iterdir()):
+        if not child.is_dir() or child.name.startswith("."):
+            continue
+        if sum(1 for name in missing if (child / name).exists()) >= 2:
+            return child
+    return None
+
+
+def check_server_files(root):
+    for name, why in SERVER:
+        path = root / name
+        if path.is_file() and path.stat().st_size > 0:
+            say(PASS, name, "%d bytes" % path.stat().st_size)
+        elif path.is_file():
+            say(FAIL, name, "the file is empty. " + why)
+        else:
+            say(FAIL, name, "missing. " + why)
+
+
+def check_nesting(root):
+    """Return True when everything sits one folder too deep."""
+    missing = [name for name, _ in SERVER if not (root / name).exists()]
+    if not missing:
+        return False
+    child = nested_folder(root, missing)
+    if not child:
+        return False
+    say(FAIL, "files one folder too deep",
+        "'%s/' holds them. The top of the repo must hold them." % child.name)
+    print("      Fix: in Render, Settings -> Build & Deploy -> Root Directory: %s" % child.name)
+    print("      Fix: or move '%s/*' up one level in the repo, then push." % child.name)
+    return True
+
+
+def check_extras(root):
+    missing = [name for name, _ in EXTRAS if not (root / name).is_file()]
+    if missing:
+        say(NOTE, "not in the repo", ", ".join(missing) + ". Render does not read these.")
+    else:
+        say(PASS, "the rest of the repo", "all %d support files are here" % len(EXTRAS))
+    for patterns, what in APP_FILES:
+        found = [p.name for pattern in patterns for p in sorted(root.glob(pattern)) if p.is_file()]
+        if not found:
+            say(NOTE, what + " file", "not here. You need it to build the download, not to deploy.")
+        elif len(found) > 1:
+            say(NOTE, what + " file", "more than one: " + ", ".join(found))
+        else:
+            say(PASS, what + " file", found[0])
+    if not (root / "Dockerfile").is_file():
+        say(NOTE, "Dockerfile", "not here. That is fine now: Render runs host/app.py.")
+
+
+def check_blueprint(root):
+    """Read the runtime out of render.yaml, without a YAML parser."""
+    text = text_of(root / "render.yaml")
+    if not text:
+        return
+    runtime = re.search(r"(?m)^\s*runtime:\s*(\w+)", text)
+    start = re.search(r"(?m)^\s*startCommand:\s*(\S.*?)\s*$", text)
+    if not runtime:
+        say(NOTE, "render.yaml runtime", "not stated. Render then guesses.")
+        return
+    if runtime.group(1) != "python":
+        say(NOTE, "render.yaml runtime", runtime.group(1) +
+            ". This repo is set up for the python runtime.")
+        return
+    say(PASS, "render.yaml runtime", "python")
+    if start:
+        say(PASS, "render.yaml start", start.group(1))
+    else:
+        say(FAIL, "render.yaml startCommand", "missing. Add: startCommand: python host/app.py")
+
+
+def check_secrets(root):
+    """A key in the repo is a leak. It belongs in Render's settings only."""
+    hits = []
+    for path in root.rglob("*"):
+        if not path.is_file() or path.stat().st_size > 2_000_000:
+            continue
+        parts = path.relative_to(root).parts
+        if any(p in (".git", "dist", "build", "__pycache__", ".build-venv") for p in parts):
+            continue
+        if SECRET.search(text_of(path)):
+            hits.append(str(path.relative_to(root)))
+    if hits:
+        say(FAIL, "no key in the repo", "found one in: " + ", ".join(hits))
+        print("      Fix: remove it, change the key at openrouter.ai/keys, and put the")
+        print("      new one in Render's UPSTREAM_KEY only.")
+    else:
+        say(PASS, "no key in the repo", "")
+
+
+def main():
+    root = Path(sys.argv[1] if len(sys.argv) > 1 else
+                Path(__file__).resolve().parent.parent).expanduser().resolve()
+    print("Raphael repo check: %s" % root)
+    print("")
+    if not root.is_dir():
+        print("FAIL  this folder does not exist: %s" % root)
+        return 1
+
+    deep = check_nesting(root)
+    if not deep:
+        check_server_files(root)
+    check_extras(root)
+    check_blueprint(root)
+    check_secrets(root)
+
+    print("")
+    if FAILLIST:
+        print("%d to fix: %s" % (len(FAILLIST), ", ".join(FAILLIST)))
+        print("Push the fix, then press 'Manual sync' in Render, or deploy again.")
+        return 1
+    print("Render can build this repo.")
+    if NOTELIST:
+        print("%d note(s): %s" % (len(NOTELIST), ", ".join(NOTELIST)))
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

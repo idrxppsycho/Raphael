@@ -1,0 +1,23 @@
+# Render blueprint. Keep this file at the top of your GitHub repo, then:
+# Render dashboard -> New -> Blueprint -> pick the repo.
+#
+# The server is plain Python and needs no packages, so Render runs it directly.
+# No Dockerfile is read, so a missing one cannot stop the build.
+#
+# The key and the port are set here. Every other setting keeps its default in
+# host/app.py: OpenRouter, https://openrouter.ai/api/v1, deepseek/deepseek-chat,
+# and no cap on the answer length. Add an env var here only to change one of
+# them, so the two files cannot drift apart.
+services:
+  - type: web
+    name: raphael-host
+    runtime: python
+    plan: free                 # 0.1 CPU, 512 MB, no card needed
+    buildCommand: pip install -r requirements.txt   # nothing to install
+    startCommand: python host/app.py
+    healthCheckPath: /healthz
+    envVars:
+      - key: UPSTREAM_KEY
+        sync: false            # Render asks for this when you apply the blueprint
+      - key: PORT
+        value: "10000"         # Render's default port, stated so it cannot drift
