@@ -8,7 +8,10 @@
 #   --model-url <url>    point the app at your online server before packing it
 #   --out <folder>       where to put the apps (default: dist)
 #   --version <text>     the version the app shows (default: 1.0.0)
+#   --identity <name>    sign the app and the dmg ("Developer ID Application: ...")
+#   --notary-profile <n> notarize and staple the dmg (xcrun notarytool profile)
 #
+# Without --identity the build still works, but other Macs will warn.
 # Needs Python 3 and internet once, to install PyInstaller. All of it stays in a
 # private .build-venv folder, so your system Python is never touched.
 
@@ -19,6 +22,8 @@ OUT="dist"
 MODEL_URL=""
 VERSION="1.0.0"
 VSTRIP=""
+IDENTITY="${RAPHAEL_MAC_IDENTITY:-}"
+NOTARY="${RAPHAEL_NOTARY_PROFILE:-}"
 
 while [ $# -gt 0 ]; do
   case "$1" in
@@ -26,7 +31,9 @@ while [ $# -gt 0 ]; do
     --model-url) MODEL_URL="${2:-}"; shift 2 ;;
     --out)       OUT="${2:-}"; shift 2 ;;
     --version)   VERSION="${2:-}"; shift 2 ;;
-    -h|--help)   sed -n '2,14p' "$0"; exit 0 ;;
+    --identity)  IDENTITY="${2:-}"; shift 2 ;;
+    --notary-profile) NOTARY="${2:-}"; shift 2 ;;
+    -h|--help)   sed -n '2,17p' "$0"; exit 0 ;;
     *) echo "Unknown option: $1" >&2; exit 1 ;;
   esac
 done
@@ -34,6 +41,13 @@ done
 if ! command -v python3 >/dev/null 2>&1; then
   echo "Python 3 is needed to build. Install it from https://www.python.org/downloads/" >&2
   exit 1
+fi
+
+# Check the signing setup first: a typo here would otherwise waste the whole build.
+if [ -n "$IDENTITY" ]; then
+  CHECK_ARGS=(--check --identity "$IDENTITY")
+  if [ -n "$NOTARY" ]; then CHECK_ARGS+=(--notary-profile "$NOTARY"); fi
+  bash packaging/sign-macos.sh "${CHECK_ARGS[@]}"
 fi
 
 # Find the app. Both the old and the new file names work.
@@ -121,17 +135,39 @@ if [ -f "$PLIST" ]; then
     || /usr/libexec/PlistBuddy -c "Add :CFBundleVersion string $VSTRIP" "$PLIST"
 fi
 
+# Sign the app before it goes into the disk image, so the copy inside is signed.
+if [ -n "$IDENTITY" ]; then
+  bash packaging/sign-macos.sh --app "$OUT/Raphael.app" --identity "$IDENTITY"
+else
+  echo "Not signed. Add --identity \"Developer ID Application: ...\" to sign it."
+fi
+
 hdiutil create \
   -volname "Raphael" \
   -srcfolder "$OUT/Raphael.app" \
   -ov -format UDZO \
   "$OUT/Raphael.dmg" >/dev/null
 
+# Sign the disk image, then notarize it when a profile is given.
+if [ -n "$IDENTITY" ]; then
+  if [ -n "$NOTARY" ]; then
+    bash packaging/sign-macos.sh --dmg "$OUT/Raphael.dmg" --identity "$IDENTITY" --notary-profile "$NOTARY"
+  else
+    bash packaging/sign-macos.sh --dmg "$OUT/Raphael.dmg" --identity "$IDENTITY"
+  fi
+fi
+
 echo ""
 echo "Done: $OUT/Raphael.app"
 echo "Done: $OUT/Raphael.dmg"
 echo ""
-echo "The first time you open Raphael, macOS may say it cannot check the app."
-echo "Right-click the app and choose Open, or run:"
-echo "  xattr -dr com.apple.quarantine /Applications/Raphael.app"
-echo "To remove that warning for everyone, you need a paid Apple Developer account."
+if [ -n "$IDENTITY" ] && [ -n "$NOTARY" ]; then
+  echo "Signed and notarized. Any Mac should open it without a warning."
+elif [ -n "$IDENTITY" ]; then
+  echo "Signed, but not notarized. macOS may still warn. Add --notary-profile."
+else
+  echo "The first time you open Raphael, macOS may say it cannot check the app."
+  echo "Right-click the app and choose Open, or run:"
+  echo "  xattr -dr com.apple.quarantine /Applications/Raphael.app"
+  echo "To remove that warning for everyone, sign and notarize (see README)."
+fi

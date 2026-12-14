@@ -387,6 +387,85 @@ Both builds are unsigned, so the systems warn about an unknown developer.
   `xattr -dr com.apple.quarantine /Applications/Raphael.app`. To remove it, join
   the Apple Developer Program ($99 a year) and notarize the app.
 
+## Sign the apps before you share them
+
+An unsigned Mac app is refused by macOS 15 and later. An unsigned Windows
+program shows "unknown publisher". Signing needs paid accounts:
+
+| Account | Where | Rough cost |
+| --- | --- | --- |
+| Apple Developer Program | developer.apple.com | about $99 a year |
+| Windows certificate | a certificate seller, or Azure Trusted Signing | a yearly fee |
+
+### Mac, once
+
+1. Join the Apple Developer Program. It can take a day to confirm.
+2. Open developer.apple.com, then **Certificates, Identifiers and Profiles**.
+3. Press **+**, pick **Developer ID Application**, follow the steps, download the
+   `.cer` file.
+4. Double-click the `.cer` file. The certificate goes into your login keychain.
+5. Read the exact name:
+   ```
+   security find-identity -v -p codesigning
+   ```
+   It looks like `Developer ID Application: Your Name (ABCDE12345)`.
+6. Make a notary profile. Apple asks for an app-specific password, made at
+   appleid.apple.com under **Sign-In and Security**. Do not use your real
+   password.
+   ```
+   xcrun notarytool store-credentials raphael-notary \
+     --apple-id you@example.com --team-id ABCDE12345 \
+     --password xxxx-xxxx-xxxx-xxxx
+   ```
+7. Check both pieces:
+   ```
+   bash packaging/sign-macos.sh --check \
+     --identity "Developer ID Application: Your Name (ABCDE12345)" \
+     --notary-profile raphael-notary
+   ```
+8. Build, sign, notarize and staple in one command:
+   ```
+   bash packaging/build-macos.sh --version 1.1.0 \
+     --identity "Developer ID Application: Your Name (ABCDE12345)" \
+     --notary-profile raphael-notary
+   ```
+   The script signs the app, signs the disk image, sends the image to Apple,
+   waits, and staples the answer on. It stops with a clear message if a step
+   fails.
+9. Check the result:
+   ```
+   spctl -a -vvv -t install dist/Raphael.dmg
+   ```
+   It must say `accepted` and `source=Notarized Developer ID`.
+
+The entitlements file says what the app may do: microphone, AppleScript and
+the two keys PyInstaller needs. Keep it short; every key is a hole.
+
+### Windows, once
+
+1. Buy a code-signing certificate (OV is cheaper, EV is stricter and needs a
+   hardware token or cloud signing), or use Azure Trusted Signing. You get a
+   `.pfx` file and a password.
+2. Build and sign:
+   ```
+   powershell -ExecutionPolicy Bypass -File .\packaging\build-windows.ps1 -Version 1.1.0 -CertPath C:\keys\raphael.pfx -CertPass "the password"
+   ```
+3. Check it:
+   ```
+   signtool verify /pa dist\Raphael.exe
+   ```
+   Explorer then shows your name under **Digital Signatures**.
+
+Never commit the `.pfx` file or the password. The build script reads the
+password from the command line, so use a private computer, or sign on a
+machine that holds the certificate.
+
+### Without your own computers
+
+The GitHub task builds both files on GitHub's computers. Signing there needs
+the certificate and password as repository secrets, which is a later step.
+Until then, build and sign on a Mac and a Windows PC.
+
 ## Updates, without a reinstall
 
 The desktop apps check your server for a newer build. Settings, General shows
@@ -513,6 +592,7 @@ store reviews. Nothing in this folder does it yet.
 - "email sam@example.com with subject Quarterly report" asked for the text, and did not invent a body from the subject. "email sam@example.com to say hello" used "hello" as the text.
 - "no" answered "Okay, I did not send the email to test@example.com." and nothing was sent. Any other message cancelled the draft: a later "yes" answered "There is no email waiting to be sent."
 - A "yes" ran the send step. With no saved Gmail login it stopped with a message that names the Gmail section, and nothing was sent.
+- The signing tools stop with a clear message and a fix when the identity is missing or not in the keychain. This Mac has no Apple certificate, so I did not run a real sign, notarize or staple.
 - A new device got one chat line that points to Settings, General. The device line read "Mac · Chrome · notifications not asked yet". With a microphone, the test said it works; with a blocked one it named the exact setting to change. Notifications asked once, then said they were on. The copy button put the report on the clipboard. A second visit made no new chat line.
 - The update check was run against a local test file. A newer 9.9.9 showed the notice in the chat at once and "Version 9.9.9 is ready. You have 1.2.0" on the button. An older 0.0.1 said "You have the newest version (1.2.0)". A bad or missing file gave a short error and no crash.
 - The server answered `/update.json`, and also `/secret/update.json`, with the file from `host/latest.json`.
