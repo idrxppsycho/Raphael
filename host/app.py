@@ -75,22 +75,6 @@ UPSTREAM_TIMEOUT = float(os.environ.get("UPSTREAM_TIMEOUT", "100"))
 PORT = int(os.environ.get("PORT", "8080"))
 
 VERSION = "raphael-host 1.0"
-
-
-def _build_stamp():
-    """A short mark that changes when this file changes, so the page can show
-    which code is live. Render sets RENDER_GIT_COMMIT; a local run falls back to
-    the file's own time."""
-    commit = (os.environ.get("RENDER_GIT_COMMIT") or "").strip()[:7]
-    if commit:
-        return commit
-    try:
-        return "local " + time.strftime("%H%M", time.localtime(os.path.getmtime(__file__)))
-    except OSError:
-        return "unknown"
-
-
-BUILD = _build_stamp()
 STARTED = time.time()
 
 
@@ -312,7 +296,6 @@ class Handler(BaseHTTPRequestHandler):
             url="%s://%s%s/" % (proto, host, prefix),
             api=prefix + "/api/version",
             version=VERSION,
-            build=BUILD,
         )
 
     @staticmethod
