@@ -68,9 +68,9 @@ if [ ! -f "${SOURCE:-}" ]; then
 fi
 
 # Prepare the app before packing it. The screens always change; the address
-# changes only when you give one. With no address, use the one in the existing
-# ready file, so a rebuild keeps a working address (the build stops if it would
-# leave the app on localhost).
+# changes only when you give one. With no address, use the one this Mac used
+# before (the ready file), then the known server, so a normal build never ships
+# an app pointed at localhost.
 if [ -z "$MODEL_URL" ] && [ -f "canonraph-macOS-ready.py" ]; then
   SAVED=$(sed -n "s/.*backend: '[a-z]*', model: '[^']*', url: '\([^']*\)'.*/\1/p" canonraph-macOS-ready.py | head -1)
   case "$SAVED" in
@@ -80,17 +80,16 @@ if [ -z "$MODEL_URL" ] && [ -f "canonraph-macOS-ready.py" ]; then
       echo "No --model-url given. Using the saved address: $MODEL_URL" ;;
   esac
 fi
-if [ -n "$MODEL_URL" ]; then
-  case "$MODEL_URL" in
-    http://*|https://*) ;;
-    *) echo "The model address must start with http:// or https://" >&2; exit 1 ;;
-  esac
-  echo "Preparing the app for $MODEL_URL ..."
-  SOURCE="$(python3 tools/prepare-app.py "$SOURCE" --url "$MODEL_URL" --version "$VERSION" --print-output)"
-else
-  echo "Preparing the app ..."
-  SOURCE="$(python3 tools/prepare-app.py "$SOURCE" --version "$VERSION" --print-output)"
+if [ -z "$MODEL_URL" ]; then
+  MODEL_URL="${RAPHAEL_URL:-https://raphael-host.onrender.com}"
+  echo "No --model-url given. Using $MODEL_URL"
 fi
+case "$MODEL_URL" in
+  http://*|https://*) ;;
+  *) echo "The model address must start with http:// or https://" >&2; exit 1 ;;
+esac
+echo "Preparing the app for $MODEL_URL ..."
+SOURCE="$(python3 tools/prepare-app.py "$SOURCE" --url "$MODEL_URL" --version "$VERSION" --print-output)"
 if [ ! -f "${SOURCE:-}" ]; then
   echo "prepare-app.py did not produce a file. The app was not built." >&2
   exit 1

@@ -44,13 +44,23 @@ if (-not $Source -or -not (Test-Path $Source)) {
 if (-not (Get-Command python -ErrorAction SilentlyContinue)) {
     throw "Python 3 is needed to prepare the app. Install it from https://www.python.org/downloads/ , or run tools/prepare-app.py on another computer and pass -Source <the -ready file>."
 }
-if ($ModelUrl) {
-    Write-Host "Preparing the app for $ModelUrl ..."
-    $prepared = python tools/prepare-app.py $Source --url $ModelUrl --version $Version --print-output
-} else {
-    Write-Host "Preparing the app ..."
-    $prepared = python tools/prepare-app.py $Source --version $Version --print-output
+# A build with no address would ship an app pointed at localhost, which answers
+# nobody. Use the address this PC used before, then the known server.
+if (-not $ModelUrl) {
+    $saved = Get-ChildItem -Path (Split-Path $Source) -Filter "*-ready.ps1" -ErrorAction SilentlyContinue | Select-Object -First 1
+    if ($saved) {
+        $line = Select-String -Path $saved.FullName -Pattern "backend: '[a-z]*', model: '[^']*', url: '([^']*)'" | Select-Object -First 1
+        if ($line -and $line.Matches[0].Groups[1].Value -match '^https?://') {
+            $ModelUrl = $line.Matches[0].Groups[1].Value
+        }
+    }
+    if (-not $ModelUrl) {
+        $ModelUrl = if ($env:RAPHAEL_URL) { $env:RAPHAEL_URL } else { "https://raphael-host.onrender.com" }
+    }
+    Write-Host "No -ModelUrl given. Using $ModelUrl"
 }
+Write-Host "Preparing the app for $ModelUrl ..."
+$prepared = python tools/prepare-app.py $Source --url $ModelUrl --version $Version --print-output
 if ($LASTEXITCODE -ne 0) { throw "prepare-app.py failed. The app was not built." }
 $Source = "$prepared".Trim()
 if (-not (Test-Path $Source)) { throw "prepare-app.py did not produce a file. The app was not built." }
