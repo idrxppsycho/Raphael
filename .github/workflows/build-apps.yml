@@ -1,0 +1,90 @@
+name: Build Raphael apps
+
+# Builds a real .exe for Windows and a .dmg for macOS, with your server address
+# already inside them. Run it from the Actions tab, or push a tag like v1.0.0
+# to get a Release page that people can download from.
+
+on:
+  workflow_dispatch:
+    inputs:
+      model_url:
+        description: "Your model server address, for example https://name.onrender.com"
+        required: false
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: read
+
+env:
+  # Set RAPHAEL_URL once in Settings -> Secrets and variables -> Actions -> Variables.
+  # A value typed when you run the workflow wins over it.
+  MODEL_URL: ${{ inputs.model_url || vars.RAPHAEL_URL }}
+  # A tag like v1.2.0 sets the version the app shows. A manual run uses 1.0.0.
+  RAPHAEL_VERSION: ${{ github.ref_type == 'tag' && github.ref_name || '1.0.0' }}
+
+jobs:
+  windows:
+    name: Windows .exe
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Build Raphael.exe
+        shell: powershell
+        run: ./packaging/build-windows.ps1 -ModelUrl "$env:MODEL_URL" -Version $env:RAPHAEL_VERSION.TrimStart('v')
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Raphael-Windows
+          path: dist/Raphael.exe
+          if-no-files-found: error
+
+  macos:
+    name: macOS .dmg
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Build Raphael.app and Raphael.dmg
+        run: bash packaging/build-macos.sh --model-url "$MODEL_URL" --version "$RAPHAEL_VERSION" --out ./dist
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Raphael-macOS
+          path: dist/Raphael.dmg
+          if-no-files-found: error
+
+  release:
+    name: Download page
+    # Only for tags: this is the public download page.
+    if: startsWith(github.ref, 'refs/tags/')
+    needs: [windows, macos]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: artifacts
+
+      - name: Attach both apps to the release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_REPO: ${{ github.repository }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          set -euo pipefail
+          ls -l artifacts/Raphael-Windows artifacts/Raphael-macOS
+          gh release view "$TAG" >/dev/null 2>&1 || \
+            gh release create "$TAG" --title "Raphael $TAG" \
+              --notes "Download Raphael for Windows or macOS. The AI runs online, so there is nothing else to install."
+          gh release upload "$TAG" \
+            artifacts/Raphael-Windows/Raphael.exe \
+            artifacts/Raphael-macOS/Raphael.dmg \
+            --clobber
+          echo "Reminder: set \"version\" in host/latest.json to ${TAG#v} and deploy the server, or the apps will not hear about this release."

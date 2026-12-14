@@ -1,0 +1,3 @@
+# Raphael is plain Python. It needs no packages.
+# Some hosts look for this file. Render does not: it starts the server directly
+# and installs nothing.

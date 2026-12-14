@@ -1,0 +1,19 @@
+# build output
+dist/
+build/
+.build-venv/
+__pycache__/
+*.pyc
+
+# prepared app copies
+*-ready.py
+*-ready.ps1
+
+# secrets
+.env
+
+# editor and system files
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/

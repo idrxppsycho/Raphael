@@ -1,0 +1,41 @@
+name: Keep Raphael awake
+
+# A free server sleeps after 15 minutes with no traffic. This pings it, so the
+# first message of the day does not wait for a wake-up.
+#
+# It uses the same RAPHAEL_URL variable as the app build:
+#   Settings -> Secrets and variables -> Actions -> Variables -> RAPHAEL_URL
+#
+# GitHub can start a run a few minutes late. That is fine: the server only
+# sleeps after 15 minutes.
+#
+# Free scheduled runs need a public repository. On a private one GitHub bills a
+# minute per run, about 4,300 a month, against 2,000 free minutes. Use a free
+# outside pinger instead if your repository must stay private.
+
+on:
+  schedule:
+    - cron: "*/10 * * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  ping:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Ping the health check
+        env:
+          URL: ${{ vars.RAPHAEL_URL }}
+        run: |
+          set -euo pipefail
+          if [ -z "${URL:-}" ]; then
+            echo "No RAPHAEL_URL variable is set. Nothing to ping."
+            echo "Add it in Settings -> Secrets and variables -> Actions -> Variables."
+            exit 0
+          fi
+          # A sleeping free server can take 50 seconds to answer, so wait and retry.
+          curl -fsS --max-time 90 --retry 3 --retry-delay 20 --retry-all-errors \
+            "$URL/healthz"
+          echo "Awake."
