@@ -559,7 +559,7 @@ CHANGES = (
     # own small model. The server still answers to the old name for old apps.
     ("hosted model name", True,
      "const DEFAULTS = {",
-     "const HOSTED_MODEL = 'deepseek-v4.1-flash-1214';   // the real model behind the online server\n"
+     "const HOSTED_MODEL = 'glm-5.3';   // the real model behind the online server\n"
      "const DEFAULTS = {"),
     ("hosted chat model", True,
      "{ model: S.model, stream: false,",

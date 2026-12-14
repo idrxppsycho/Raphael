@@ -1,6 +1,6 @@
 {
-  "version": "1.0.3",
-  "notes": "The AI runs on a newer, smarter model. The app and the server now name that model correctly.",
+  "version": "1.0.4",
+  "notes": "The AI runs on a free model that needs no credit, so chat works again. The app and the server name that model correctly.",
   "page": "https://github.com/idrxppsycho/Raphael/releases/latest",
   "mac": "https://github.com/idrxppsycho/Raphael/releases/latest/download/Raphael.dmg",
   "win": "https://github.com/idrxppsycho/Raphael/releases/latest/download/Raphael.exe"

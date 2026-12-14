@@ -5,7 +5,7 @@
 # step to fail. Render runs `python host/app.py` directly and reads no Dockerfile.
 #
 # The key and the port are set here. Every other setting keeps its default in
-# host/app.py: OpenRouter, https://openrouter.ai/api/v1, deepseek/deepseek-v4.1-flash-1214,
+# host/app.py: OpenRouter, https://openrouter.ai/api/v1, z-ai/glm-5.3:free,
 # and no cap on the answer length. Add an env var here only to change one of
 # them, so the two files cannot drift apart.
 services:

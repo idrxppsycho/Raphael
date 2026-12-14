@@ -149,7 +149,8 @@ def main():
         # 2. the app checks that the model is installed
         j = json.loads(get(base + "/api/tags").read())
         names = [m["name"] for m in j.get("models", [])]
-        check("/api/tags lists exactly the app's model", names == ["gemma2:2b"], names)
+        check("/api/tags lists the app's model first and keeps the old names",
+              names[:1] == ["gemma2:2b"] and "deepseek-v4.1-flash-1214" in names, names)
 
         # 3. the browser asks for permission first (CORS preflight)
         req = urllib.request.Request(base + "/api/chat", method="OPTIONS",

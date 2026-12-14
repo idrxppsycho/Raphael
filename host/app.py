@@ -58,14 +58,15 @@ except (ImportError, SyntaxError):   # when it is run as a plain script
 # Base address of an OpenAI-style provider. Any of these work.
 UPSTREAM_URL = os.environ.get("UPSTREAM_URL", "https://openrouter.ai/api/v1").rstrip("/")
 UPSTREAM_KEY = (os.environ.get("UPSTREAM_KEY") or os.environ.get("OPENROUTER_API_KEY") or "").strip()
-UPSTREAM_MODEL = os.environ.get("UPSTREAM_MODEL", "deepseek/deepseek-v4.1-flash-1214").strip()
+UPSTREAM_MODEL = os.environ.get("UPSTREAM_MODEL", "z-ai/glm-5.3:free").strip()
 
 # The name the app asks for and sees. It is the real model, without the provider
 # part. The gateway maps it to UPSTREAM_MODEL.
-ADVERTISE_MODEL = os.environ.get("ADVERTISE_MODEL", "deepseek-v4.1-flash-1214").strip()
-# Apps built before the rename ask for "gemma2:2b". Keep that name on the list,
-# so an old app still finds a model and does not pull one on every start.
-MODEL_ALIASES = [x.strip() for x in os.environ.get("MODEL_ALIASES", "gemma2:2b").split(",") if x.strip()]
+ADVERTISE_MODEL = os.environ.get("ADVERTISE_MODEL", "glm-5.3").strip()
+# Older apps ask for these names. Keep them on the list, so an old app still
+# finds a model and does not pull one on every start. The first is from the
+# local Ollama fallback, the second from version 1.0.3.
+MODEL_ALIASES = [x.strip() for x in os.environ.get("MODEL_ALIASES", "gemma2:2b,deepseek-v4.1-flash-1214").split(",") if x.strip()]
 
 # 0 means no cap on the answer length.
 try:
