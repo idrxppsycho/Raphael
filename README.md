@@ -291,6 +291,7 @@ It makes these changes:
 | Keeps Crunchyroll on the saved password | If the site asks for a one-time email code, Raphael stops and opens a window for you. It never uses the code. |
 | Adds a version and an update check | Settings, General shows the version. When it starts, and on a button, Raphael asks your server whether a newer build is ready. |
 | Adds `/update.json` to the server | One small file, `host/latest.json`, says the newest version and where to get it. |
+| Adds a "This device" check | Settings, General names the system and browser, tests the microphone, asks for notifications, and copies a short report. |
 | Reads your calendar | "what's on my calendar today" lists today's events from the Mac Calendar app. |
 | Adds world news | "what's the news" reads the BBC world news feed. |
 | Adds "What can you do?" | A short list of what Raphael can do, without using the AI. |
@@ -512,6 +513,7 @@ store reviews. Nothing in this folder does it yet.
 - "email sam@example.com with subject Quarterly report" asked for the text, and did not invent a body from the subject. "email sam@example.com to say hello" used "hello" as the text.
 - "no" answered "Okay, I did not send the email to test@example.com." and nothing was sent. Any other message cancelled the draft: a later "yes" answered "There is no email waiting to be sent."
 - A "yes" ran the send step. With no saved Gmail login it stopped with a message that names the Gmail section, and nothing was sent.
+- A new device got one chat line that points to Settings, General. The device line read "Mac · Chrome · notifications not asked yet". With a microphone, the test said it works; with a blocked one it named the exact setting to change. Notifications asked once, then said they were on. The copy button put the report on the clipboard. A second visit made no new chat line.
 - The update check was run against a local test file. A newer 9.9.9 showed the notice in the chat at once and "Version 9.9.9 is ready. You have 1.2.0" on the button. An older 0.0.1 said "You have the newest version (1.2.0)". A bad or missing file gave a short error and no crash.
 - The server answered `/update.json`, and also `/secret/update.json`, with the file from `host/latest.json`.
 - `prepare-app.py --version 1.2.0` stamped the version, and a second build on the ready file kept it.
