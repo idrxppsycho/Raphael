@@ -66,10 +66,16 @@ What it changes:
      subsection and Save and Forget buttons. The Crunchyroll check uses only the
      saved password: a one-time email code page stops it, and the window opens
      for you to sign in by hand.
- 27. Updates: the app shows its version under Settings, General, asks the
+  27. Updates: the app shows its version under Settings, General, asks the
      server for /update.json when it starts (once a day) and on a button,
-     and names a newer build. --version stamps the number; a second build on a ready file keeps
-     it up to date. The server reads the manifest from host/latest.json.
+     and names a newer build. --version stamps the number; a second build on a
+     ready file keeps it up to date. The server reads the manifest from
+     host/latest.json.
+ 28. This device: Settings, General starts with the operating system and
+     browser, a microphone test, an allow-notifications button and a copy
+     button for a short report. A new browser profile gets one quiet chat
+     line that points to it.
+
 
 The email, calendar and news services are Python, so only the Mac file gets
 them. The Windows file gets their buttons, and says they work on Mac only.
@@ -422,7 +428,7 @@ try { const seen = Number(ls.get('updateAt') || 0); if (Date.now() - seen > 8640
 UPDATE_UI = r"""    <div class="drawer-actions"><button id="updateBtn" class="ghost">Check for updates</button><span class="hint" id="verNow"></span></div>
     <p class="hint" id="updateOut"></p>"""
 
-UPDATE_HANDLERS = r"""const upOut = $('updateOut'), upNow = $('verNow');
+DRAWER_HANDLERS = r"""const upOut = $('updateOut'), upNow = $('verNow');
 if (upNow && api.appVersion) upNow.textContent = 'Version ' + api.appVersion + '.';
 if ($('updateBtn')) $('updateBtn').onclick = async () => {
   upOut.textContent = 'Checking…';
@@ -430,6 +436,57 @@ if ($('updateBtn')) $('updateBtn').onclick = async () => {
   upOut.textContent = r.text || '';
   if (r.link) { const a = document.createElement('a'); a.href = r.link; a.target = '_blank'; a.rel = 'noopener'; a.textContent = ' Open the download page.'; upOut.append(a); }
 };
+"""
+
+DEVICE_UI = r"""    <h3 class="sub">This device</h3>
+    <p class="hint" id="devOs">Checking this device…</p>
+    <div class="drawer-actions"><button id="devMic" class="ghost">Test microphone</button><button id="devNotif" class="ghost">Allow notifications</button><button id="devCopy" class="ghost">Copy device info</button></div>
+    <p class="hint" id="devOut"></p>
+"""
+
+DEVICE_HANDLERS = r"""const devOut = $('devOut'), devOs = $('devOs');
+const devOS = () => (window.__raphPlat === 'darwin' ? 'Mac' : window.__raphPlat === 'win32' ? 'Windows' : (window.__raphPlat || 'This device'));
+const devBrowser = () => { const ua = navigator.userAgent; if (/Edg\//.test(ua)) return 'Edge'; if (/OPR\//.test(ua)) return 'Opera'; if (/Firefox\//.test(ua)) return 'Firefox'; if (/Chrome\//.test(ua)) return 'Chrome'; if (/Safari\//.test(ua)) return 'Safari'; return 'browser'; };
+const devSay = (t) => { if (devOut) devOut.textContent = t; };
+const devNotifState = () => { const p = window.Notification ? Notification.permission : 'unsupported'; return p === 'granted' ? 'on' : p === 'denied' ? 'off' : p === 'default' ? 'not asked yet' : 'not supported'; };
+const devDraw = () => { if (devOs) devOs.textContent = devOS() + ' · ' + devBrowser() + ' · notifications ' + devNotifState(); };
+devDraw();
+if ($('devMic')) $('devMic').onclick = async () => {
+  if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) { devSay('This browser cannot use a microphone.'); return; }
+  devSay('Asking for the microphone…');
+  try {
+    const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+    stream.getTracks().forEach((t) => t.stop());
+    devSay('The microphone works. The mic button and hands-free will work too.');
+  } catch (e) {
+    devSay(window.__raphPlat === 'darwin'
+      ? 'The microphone is blocked. Allow Chrome in System Settings, Privacy & Security, Microphone. Then test again.'
+      : 'The microphone is blocked. Allow desktop apps in Windows Settings, Privacy & security, Microphone. Then test again.');
+  }
+};
+if ($('devNotif')) $('devNotif').onclick = async () => {
+  if (!window.Notification) { devSay('This browser has no notifications.'); return; }
+  try { await Notification.requestPermission(); } catch (e) {}
+  devDraw();
+  devSay(Notification.permission === 'granted' ? 'Notifications are on. Raphael can warn you while you are away.' : 'Notifications are off. Replies still appear in the chat.');
+};
+if ($('devCopy')) $('devCopy').onclick = async () => {
+  const text = ['Raphael ' + (api.appVersion || 'unknown'), devOS() + ' · ' + devBrowser(), 'Notifications: ' + devNotifState(), 'Address: ' + location.origin].join('\n');
+  try { await navigator.clipboard.writeText(text); devSay('Copied. Paste it into a message if you need help.'); return; } catch (e) {}
+  const ta = document.createElement('textarea'); ta.value = text; document.body.append(ta); ta.select();
+  try { document.execCommand('copy'); devSay('Copied. Paste it into a message if you need help.'); }
+  catch (e) { devSay(text); }
+  ta.remove();
+};
+"""
+
+# One quiet line, once per browser profile, so a new device knows where to look.
+DEVICE_NOTICE = r"""try {
+  if (!ls.get('deviceSeen')) {
+    ls.set('deviceSeen', '1');
+    setTimeout(() => { try { addMsg('bot', notice('New device. Open Settings, General, to test the microphone and allow notifications.')); } catch (e) {} }, 2500);
+  }
+} catch (e) {}
 """
 
 MAC_ONLY = {"urllib parse", "services"}
@@ -868,9 +925,15 @@ if (DEFAULTS.backend === 'hosted' && (S.backend === 'anthropic' || S.backend ===
     ("update ui", True,
      '    <p class="hint">Apps, timers, notes, volume and similar commands skip the model so they respond immediately. Turn off to let the AI handle everything.</p>',
      '    <p class="hint">Apps, timers, notes, volume and similar commands skip the model so they respond immediately. Turn off to let the AI handle everything.</p>\n' + UPDATE_UI),
-    ("update handlers", True,
+    ("drawer handlers", True,
      "$('resetBtn').onclick = async () => { fill(await api.resetSettings()); fillVoices(); };",
-     UPDATE_HANDLERS + "$('resetBtn').onclick = async () => { fill(await api.resetSettings()); fillVoices(); };"),
+     DRAWER_HANDLERS + DEVICE_HANDLERS + "$('resetBtn').onclick = async () => { fill(await api.resetSettings()); fillVoices(); };"),
+    ("device ui", True,
+     '<section data-tab="general">\n    <label>Wake word',
+     '<section data-tab="general">\n' + DEVICE_UI + '    <label>Wake word'),
+    ("device notice", True,
+     "api.updateCheck = updateCheck;",
+     DEVICE_NOTICE + "api.updateCheck = updateCheck;"),
     ("backup js", True,
      "$('testBtn').onclick = async () => { $('testOut').textContent = 'Testing…'; const r = await api.testAI(); $('testOut').textContent = r.text; };",
      "$('testBtn').onclick = async () => { $('testOut').textContent = 'Testing…'; const r = await api.testAI(); $('testOut').textContent = r.text; };\n" + BACKUP_JS),
