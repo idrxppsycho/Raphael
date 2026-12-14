@@ -272,7 +272,7 @@ class Handler(BaseHTTPRequestHandler):
         """Accept /api/chat and also /<secret>/api/chat, so one hard-to-guess
         address can act as the password."""
         p = urlparse(path).path.rstrip("/")
-        for name in ("/api/version", "/api/tags", "/api/chat", "/api/pull", "/healthz"):
+        for name in ("/api/version", "/api/tags", "/api/chat", "/api/pull", "/healthz", "/update.json"):
             if p == name or p.endswith(name):
                 return name
         return "/" if p in ("", "/") else p
@@ -322,9 +322,20 @@ class Handler(BaseHTTPRequestHandler):
         self._cors()
         self.end_headers()
 
+    def _update_json(self):
+        """The desktop apps ask this for the newest version and where to get it."""
+        here = os.path.dirname(os.path.abspath(__file__))
+        try:
+            with open(os.path.join(here, "latest.json"), "r", encoding="utf-8") as f:
+                return self._json(200, json.load(f))
+        except (OSError, ValueError):
+            return self._json(404, {"error": {"message": "No update file yet."}})
+
     def do_GET(self):
         path = self._route(self.path)
         try:
+            if path == "/update.json":
+                return self._update_json()
             if path == "/api/version":
                 return self._json(200, {"version": VERSION})
             if path == "/healthz":
