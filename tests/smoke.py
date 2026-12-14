@@ -130,6 +130,10 @@ def main():
         j = json.loads(get(base + "/api/version").read())
         check("/api/version answers", "version" in j, j)
 
+        # 1b. the desktop apps check for a newer build
+        j = json.loads(get(base + "/update.json").read())
+        check("/update.json answers", "version" in j, j)
+
         # 2. the app checks that the model is installed
         j = json.loads(get(base + "/api/tags").read())
         names = [m["name"] for m in j.get("models", [])]
