@@ -373,9 +373,13 @@ a private `.build-venv` folder, so your system Python stays clean.
 The build scripts find `Raphael-*.py`, `canonraph-*.py`, `Raphael-*.ps1` and
 `canonraph-*.ps1` by themselves. You can also pass `--source` / `-Source`.
 
-Both builds refuse to hide a problem: if the app still points at
-`localhost:11434`, they print a warning that users get no answer until they type
-an address in Settings.
+Both builds now give the app a server address on their own. The Mac build uses
+the address saved in `canonraph-macOS-ready.py`, then
+`https://raphael-host.onrender.com`. The Windows build does the same with its
+ready file. So a normal build does not point at `localhost:11434`.
+
+If a build still prints "this app points at a local server", that file came from
+tools/prepare-app.py without an address. Do not send it.
 
 **About the warning on first open**
 
