@@ -45,6 +45,12 @@ if (-not $Source -or -not (Test-Path $Source)) {
     throw "I cannot find the app script. Put Raphael-Windows.ps1 (or canonraph-Windows.ps1) in the folder above this script, or pass -Source <path>."
 }
 
+# Keep one absolute folder. Split-Path of a bare file name gives an empty
+# string, and Join-Path then fails when it wants the folder.
+$SourceDir = Split-Path -Parent $Source
+if (-not $SourceDir) { $SourceDir = "." }
+$SourceDir = (Resolve-Path $SourceDir).Path
+
 # Prepare the app before packing it. The screens always change; the address
 # changes only when you give one.
 if (-not (Get-Command python -ErrorAction SilentlyContinue)) {
@@ -53,7 +59,7 @@ if (-not (Get-Command python -ErrorAction SilentlyContinue)) {
 # A build with no address would ship an app pointed at localhost, which answers
 # nobody. Use the address this PC used before, then the known server.
 if (-not $ModelUrl) {
-    $saved = Get-ChildItem -Path (Split-Path $Source) -Filter "*-ready.ps1" -ErrorAction SilentlyContinue | Select-Object -First 1
+    $saved = Get-ChildItem -Path $SourceDir -Filter "*-ready.ps1" -ErrorAction SilentlyContinue | Select-Object -First 1
     if ($saved) {
         $line = Select-String -Path $saved.FullName -Pattern "backend: '[a-z]*', model: '[^']*', url: '([^']*)'" | Select-Object -First 1
         if ($line -and $line.Matches[0].Groups[1].Value -match '^https?://') {
@@ -70,11 +76,13 @@ $prepared = python tools/prepare-app.py $Source --url $ModelUrl --version $Versi
 if ($LASTEXITCODE -ne 0) { throw "prepare-app.py failed. The app was not built." }
 $Source = "$prepared".Trim()
 if (-not (Test-Path $Source)) { throw "prepare-app.py did not produce a file. The app was not built." }
+$SourcePath = (Resolve-Path $Source).Path
+Write-Host "Prepared: $SourcePath"
 
 # Never ship a program that still looks for a model on the local machine.
-if ((Get-Content -Raw $Source) -match "url: 'http://localhost") {
+if ((Get-Content -Raw $SourcePath) -match "url: 'http://localhost") {
     Write-Warning ""
-    Write-Warning "This app still points at a local server (localhost:11434)."
+    Write-Warning "This app still points at a local server (localhost:11434): $SourcePath"
     Write-Warning "Users get no answer until they type an address in Settings. Build again with:"
     Write-Warning "  -ModelUrl https://your-server"
     Write-Warning ""
@@ -98,7 +106,7 @@ Import-Module ps2exe
 
 $exe = Join-Path $Out "Raphael.exe"
 $opts = @{
-    inputFile   = (Resolve-Path $Source).Path
+    inputFile   = $SourcePath
     outputFile  = $exe
     title       = "Raphael"
     product     = "Raphael"
@@ -107,7 +115,7 @@ $opts = @{
     # Keep the console. It shows setup progress and any error the user must see.
 }
 
-$icon = Join-Path (Split-Path $Source) "Raphael.ico"
+$icon = Join-Path $SourceDir "Raphael.ico"
 if (Test-Path $icon) {
     $opts.iconFile = (Resolve-Path $icon).Path
 } else {
@@ -193,7 +201,7 @@ if (-not $NoInstaller) {
             $text = $text.Replace('#define SourceExe "Raphael.exe"', "#define SourceExe `"$exe`"")
             $outDir = (Resolve-Path $Out).Path
             $text = $text.Replace("OutputDir=.", "OutputDir=$outDir")
-            $icon = Join-Path (Split-Path $Source) "Raphael.ico"
+            $icon = Join-Path $SourceDir "Raphael.ico"
             if (Test-Path $icon) {
                 $text = $text.Replace('#define SourceIcon "Raphael.ico"', "#define SourceIcon `"$icon`"")
             } else {
