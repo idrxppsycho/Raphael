@@ -33,6 +33,22 @@ python.org. macOS: run `python3 --version`; if it is missing, run
    ```
 
 The app opens in the chat. Type a message. If it answers, your server works.
+If Ollama is installed on that computer, the app looks for it first. Add
+`--no-ollama` to skip that check: `python3 canonraph-macOS-ready.py --no-ollama`.
+
+**If the old Raphael opens**
+
+The old window is a page that the browser kept. This build uses a new address,
+`127.0.0.1:17755`, so the old window cannot show it. Close the old window once.
+If it shows a page that cannot load, that is the old one: close it.
+
+There are two app files in the folder. Open `Raphael.command`, or the `-ready`
+file. `canonraph-macOS.py` is the old, unedited app, and it still uses this
+computer.
+
+1. Close the old Raphael window, or press Ctrl+C in the window that started it.
+2. Start the new one: double-click `Raphael.command`, or run the line above.
+3. If a Raphael window stayed open, press Cmd + R in it to load the new page.
 
 To make a file you can send to other people, go to Step 5. It builds
 `Raphael.exe` and `Raphael.dmg`.
@@ -46,6 +62,7 @@ To make a file you can send to other people, go to Step 5. It builds
 | `tools/prepare-app.py` | Points your existing file at that server and makes the app-side changes. One command. |
 | `tools/check-server.py` | Asks your live server every question the app asks. |
 | `tools/check-repo.py` | Finds a missing file in your GitHub repo before Render builds. |
+| `Raphael.command` | Double-click to start the app. It offers to stop an old copy first. |
 | `packaging/` | Turns your existing files into `Raphael.exe` and `Raphael.dmg`. |
 | `.github/workflows/build-apps.yml` | Builds both apps in the cloud. No Mac or Windows PC needed. |
 | `tests/smoke.py` | Checks the server against the exact requests the app sends. |
@@ -172,7 +189,7 @@ If you made the service by hand (New -> Web Service), it does not read
 On a clone, this prints the same list that Render sees:
 
 ```bash
-git clone https://github.com/your-name/Raphael
+git clone https://github.com/idrxppsycho/Raphael
 python3 tools/check-repo.py Raphael
 ```
 
@@ -257,16 +274,41 @@ It makes these changes:
 | Adds "Raphael server (online)" as the first Brain choice | That is the normal way to run now. |
 | Makes it the default | The first run opens in the chat, with no setup screen. |
 | Renames Ollama to "Ollama (this computer)" | It is still there, as a fallback you pick yourself. |
-| Renames "Ollama address" to "Server address" | The field now holds your server. |
-| Replaces the privacy line | "Nothing leaves your PC" is no longer true. |
-| Shows the address panel for both brains | One panel, two uses. |
-| Hides the local re-check button for the online brain | It only checks Ollama, so it would do nothing. |
+| Keeps two Brain choices | Your server, and Ollama on this computer. The other two did not work, so they are gone. |
+| Shows the model and address only for Ollama | On the server brain nobody needs them, so they stay out of sight. |
+| Splits Settings into General, Voice, Look and Apps | Each group has its own page, so no page is long. |
+| Hides the advanced settings behind seven taps | Tap the circle in the top left seven times, then type the password. |
+| Puts Reset to defaults in Advanced | A normal user cannot wipe the app by mistake. |
+| Restyles the panel | Pill tabs, rounded fields and small captions, like a finished app. |
+| Keeps the developer card until its X | Clicks on the dimmed page and the Escape key no longer close it. |
+| Re-locks Advanced when you leave the tab | The tab goes away as soon as another tab is picked or the drawer closes. |
+| Fixes the Crunchyroll check | It signs in with "Log in with password" in a Chrome window kept off the screen. Headless Chrome is blocked by the site, and the old click sent a one-time code instead. It uses only the saved password, and stops if the site asks for an email code. |
+| Fixes app names | "vs code", "word" and "the browser" now find the right app, and a bad guess is refused instead of opening the wrong one. |
+| Cuts speech recognition to two choices | The Windows and browser engines are still used when they are the right ones. |
+| Adds backup and restore | Saves notes, memory, reminders and settings to a file, and loads them back. Provider keys stay out of the file. |
+| Adds Gmail sending | Raphael reads the person, subject and text back, and sends through Gmail only after you reply yes. No mail window opens. Any other reply cancels the draft. A subject is added only when you give one or say what the email is about. |
+| Puts Gmail under Apps | A Gmail subsection sits below the Crunchyroll login, with its own Save and Forget buttons. |
+| Keeps Crunchyroll on the saved password | If the site asks for a one-time email code, Raphael stops and opens a window for you. It never uses the code. |
+| Adds a version and an update check | Settings, General shows the version. When it starts, and on a button, Raphael asks your server whether a newer build is ready. |
+| Adds `/update.json` to the server | One small file, `host/latest.json`, says the newest version and where to get it. |
+| Reads your calendar | "what's on my calendar today" lists today's events from the Mac Calendar app. |
+| Adds world news | "what's the news" reads the BBC world news feed. |
+| Adds "What can you do?" | A short list of what Raphael can do, without using the AI. |
+| Adds anime picks | "what anime should I watch" names titles from Crunchyroll's own For You rows and leaves out your watchlist. |
+| Updates the starter buttons | Nine buttons, each the exact words a real command needs. |
 | Puts the cursor in the chat box on first run | You can type at once. |
 | Drops creativity from 0.7 to 0.3 | Steadier JSON, so commands fire more often. |
 | Says "AI server" instead of "Ollama" in one error | Accuracy. |
 | Puts your address in the app settings | No typing on first run. |
+| Starts on your server every time | The app saves its brain. Without this, an old saved local brain wins. |
+| Uses its own address | An old window and its old settings belong to the old address, so they cannot come back. |
+| Opens a fresh window | Chrome can reuse an old window with old code. A new address loads the page again. |
 | Adds a byte-order mark to the Windows file | Without it, Windows PowerShell reads ” and — as rubbish. |
 | Fixes the file's own header text | It still said the app installs Ollama on first run. |
+
+To add Gmail: make an app password in your Google account (Security, 2-Step
+Verification, App passwords), then paste your address and the 16 letters under
+Apps, Gmail. Save checks the login with Gmail before it keeps it.
 
 It stops and writes nothing if a line it needs is missing. That means your file
 is a different version, and I need to see it.
@@ -278,10 +320,18 @@ Notes:
 - The app asks for `gemma2:2b`. Your server maps that name to the real model, so
   the model list in Settings keeps working.
 - Do not put the model key in the app. It stays on the server.
-- **If you used Raphael before on that computer**, the app remembers the old
-  brain and address and ignores the new defaults. Open Settings once, pick
-  "Raphael server (online)", and put your address in Server address. After that
-  it stays.
+- **If you used Raphael before on that computer**, the app saved the old local
+  brain, and a saved setting wins over a new default. Your prepared file puts
+  the server back on every load, so the old local brain cannot win.
+- The prepared app uses its own address, `127.0.0.1:17755`. An old window and
+  its old saved data belong to the old address, so they cannot show up again.
+  The other side of that: the new address starts with an empty notebook and the
+  starter settings. Your old notes, memory and settings are still on this
+  computer, under the old address. Tell me if you need them moved across.
+- To use the local model, open the unedited `canonraph-macOS.py` and start
+  Ollama.
+- The app checks for a local model when it starts. It does not need one. Add
+  `--no-ollama` to skip that check and open the window at once.
 - Your server address is the password. Keep it to yourself, or use a long,
   hard-to-guess one. Set `ALLOWED_ORIGINS` if you want to be stricter.
 
@@ -336,6 +386,47 @@ Both builds are unsigned, so the systems warn about an unknown developer.
   `xattr -dr com.apple.quarantine /Applications/Raphael.app`. To remove it, join
   the Apple Developer Program ($99 a year) and notarize the app.
 
+## Updates, without a reinstall
+
+The desktop apps check your server for a newer build. Settings, General shows
+the version you run, a **Check for updates** button, and the answer.
+
+**How a release works**
+
+1. Bump the version: set `"version"` in `host/latest.json` to the new number.
+   Set `"page"` to your release page (for example
+   `https://github.com/you/raphael/releases/latest`).
+2. Build with that version:
+   `bash packaging/build-macos.sh --version 1.2.0` and
+   `powershell -File .\packaging\build-windows.ps1 -Version 1.2.0`.
+   The GitHub Action reads the tag: `git tag v1.2.0 && git push --tags` builds
+   both files as 1.2.0.
+3. Attach both builds to the release, then deploy the server with the new
+   `host/latest.json`.
+
+The next time someone opens the app, it says a new version is ready, and the
+button opens your download page. The app does not replace itself yet: you download and open the
+new build. Sign the Mac app and the Windows program before you share them, or
+the system shows a warning.
+
+If you do not want the notice, leave `"version"` as it is, or set it lower than
+the build. Raphael only speaks when the server has a newer number.
+
+## Stores, later
+
+The desktop apps stay as they are. Phone stores need a new front end, because
+iPhone and Android cannot run Python, PowerShell, AppleScript or Chrome control.
+The plan:
+
+1. A shared page for chat, notes, reminders, timers, weather, news and settings.
+2. Accounts on the server, so the same data appears on every device.
+3. A thin phone wrapper (for example Capacitor) around that page for the App
+   Store and Play. The store then sends updates.
+4. Desktop keeps the full powers. The phone hides them.
+
+This is a separate build, not a setting. It needs accounts, a database and two
+store reviews. Nothing in this folder does it yet.
+
 ## Good to know
 
 - **Cost:** you pay for tokens, not for a GPU. A short command costs a fraction
@@ -370,11 +461,65 @@ Both builds are unsigned, so the systems warn about an unknown developer.
 - The server runs without `host/page.py`, or with half of it: I hid that file,
   then cut it short, and both times the chat address answered, on a plain page
   that says why.
+- `tools/prepare-app.py` now puts the server back on every load. I ran that
+  code on its own: a saved local setting came back as your server, and a saved
+  server setting was left alone.
+- I loaded the prepared page in a real Chrome, with the old local setting
+  written in. It came up on "Raphael server (online)" and stayed there after a
+  reload. The new build now uses its own address, `127.0.0.1:17755`.
+- In that same Chrome, a message sent from the app came back with an answer
+  from your server: "Hello there friend."
+- In headless Chrome, the new Settings panel showed five tabs: General, Voice,
+  Look, Apps and a hidden Advanced. The Brain list had two choices. The model
+  and address stayed hidden on the server brain and appeared when I picked
+  Ollama. Seven taps on the top-left circle opened the password card, a wrong
+  password said "Wrong password.", and `raphdevtool` opened Advanced. A second
+  message sent from the app came back from the server. I looked at screenshots
+  of every tab.
+- The prepared Windows file kept its line endings, got one byte-order mark, and
+  ended up with the same five tabs and one password card.
+- The password card stayed open after a click on the dimmed page and after
+  Escape. Its X closed both the card and the drawer. Leaving Advanced hid the
+  tab at once, and seven taps brought the card back.
+- The backup button wrote a file and said how many items it saved. A restore
+  brought back one note, one memory and the teal accent, and they were still
+  there after a reload. A random JSON file was refused with nothing changed.
+- The Crunchyroll launch opened a Chrome window parked off the screen and gave
+  back its control address. A headless Chrome met a "Just a moment" wall on
+  crunchyroll.com; the off-screen window passed it. On the live sign-in page the
+  new click picks "Log in with password", not "Get a one-time login code".
+- The app-name lookup was run against the real app list. "chrome" and "the
+  browser" found Google Chrome, "my music" found Music, and "slack" or "word"
+  now give no app instead of Clock or Passwords.
+- A backup made after setting a test provider key did not contain the key, and a
+  restore file with a key in it did not put the key back. A saved "browser" or
+  "windows" speech choice shows as the default instead of a blank box.
+- The launcher stops an old Raphael on the old address without asking, and asks
+  first for one on the new address.
+- When an old copy is still running, the new file now says so and stops. Before,
+  it opened the old window, which looked like nothing had changed.
 - `render.yaml` parses, and its start command works. Run from the folder root,
   `python host/app.py` answered `/healthz`, `/api/version` and `/` with 200.
 - `tools/check-server.py` passed against a local server with a fake provider.
   It also gave the right advice for an address with nothing on it, and for a
   server with a bad key.
+- In headless Chrome on the new build, "what can you do" answered with the new
+  help list, "what's the news" listed real BBC headlines, and "what's on my
+  schedule" still answered from the app's own list. The calendar, email, anime
+  and news sentences each match their own command.
+- "Email bob@example.com about dinner." answered with the person, the subject and the text, then the yes or no question, without the AI. "Send an email to test@example.com with subject Hello and body Nice to meet you." did the same.
+- "Send an email to jn27221@rsu10.org saying woah that's cool" showed `Subject: (none)` and the text as the body. A subject appears only when you give one, or when you say what the email is about.
+- "email sam@example.com with subject Quarterly report" asked for the text, and did not invent a body from the subject. "email sam@example.com to say hello" used "hello" as the text.
+- "no" answered "Okay, I did not send the email to test@example.com." and nothing was sent. Any other message cancelled the draft: a later "yes" answered "There is no email waiting to be sent."
+- A "yes" ran the send step. With no saved Gmail login it stopped with a message that names the Gmail section, and nothing was sent.
+- The update check was run against a local test file. A newer 9.9.9 showed the notice in the chat at once and "Version 9.9.9 is ready. You have 1.2.0" on the button. An older 0.0.1 said "You have the newest version (1.2.0)". A bad or missing file gave a short error and no crash.
+- The server answered `/update.json`, and also `/secret/update.json`, with the file from `host/latest.json`.
+- `prepare-app.py --version 1.2.0` stamped the version, and a second build on the ready file kept it.
+- A fake Gmail app password was refused, and no login was saved.
+- The anime-pick step was run on made-up Crunchyroll rows: it named the new
+  titles, left out the title already on the watchlist, and removed a duplicate.
+- The nine starter buttons show the new words, and the Crunchyroll panel has
+  "Check watchlist" and "What should I watch?".
 
 ## What I could not check
 
@@ -390,6 +535,26 @@ Both builds are unsigned, so the systems warn about an unknown developer.
   publish, build once on each system and open the result.
 - I did not call a real model provider, because there is no key here. The smoke
   test uses a fake provider that speaks the same protocol.
+- The Windows file gets the same settings, lock and backup changes, but its app
+  name lookup is PowerShell. There is no PowerShell on this Mac, so I left that
+  one alone rather than change code I could not run.
+- I did not finish a Crunchyroll sign-in. That needs your account password, and
+  I will not type it. I checked the launch, the security wall and the button it
+  picks. If the site asks for a one-time code after the password, that step is
+  yours. The live For You rows are unchecked for the same reason: the pick step
+  was run on made-up rows only.
+- I did not send a real email. That needs your Gmail address and a Google app
+  password. The app checked the address and the app password with Gmail before
+  it saved a fake one, and it refused. Your first real send is the last step.
+- The update file still has a placeholder download address. Put your real
+  release page in `host/latest.json` before you deploy.
+- I did not replace a running app with a downloaded build. The app opens the
+  download page; it does not install the new version by itself.
+- I did not open Mail or Calendar from the app, so the unread Mail fallback and
+  the calendar events are unchecked. The first use of Mail asks for permission
+  in System Settings, Privacy & Security, Automation. Say yes to Raphael there.
+- I did not meet a live Crunchyroll one-time code page. The stop for that page
+  was checked by reading the code, not by a sign-in.
 
 ## Next, if you want it
 

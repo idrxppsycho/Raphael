@@ -7,6 +7,7 @@
 #   --source <file>      use this file instead of finding it next to this folder
 #   --model-url <url>    point the app at your online server before packing it
 #   --out <folder>       where to put the apps (default: dist)
+#   --version <text>     the version the app shows (default: 1.0.0)
 #
 # Needs Python 3 and internet once, to install PyInstaller. All of it stays in a
 # private .build-venv folder, so your system Python is never touched.
@@ -16,12 +17,15 @@ set -euo pipefail
 SOURCE=""
 OUT="dist"
 MODEL_URL=""
+VERSION="1.0.0"
+VSTRIP=""
 
 while [ $# -gt 0 ]; do
   case "$1" in
     --source)    SOURCE="${2:-}"; shift 2 ;;
     --model-url) MODEL_URL="${2:-}"; shift 2 ;;
     --out)       OUT="${2:-}"; shift 2 ;;
+    --version)   VERSION="${2:-}"; shift 2 ;;
     -h|--help)   sed -n '2,14p' "$0"; exit 0 ;;
     *) echo "Unknown option: $1" >&2; exit 1 ;;
   esac
@@ -52,10 +56,10 @@ if [ -n "$MODEL_URL" ]; then
     *) echo "The model address must start with http:// or https://" >&2; exit 1 ;;
   esac
   echo "Preparing the app for $MODEL_URL ..."
-  SOURCE="$(python3 tools/prepare-app.py "$SOURCE" --url "$MODEL_URL" --print-output)"
+  SOURCE="$(python3 tools/prepare-app.py "$SOURCE" --url "$MODEL_URL" --version "$VERSION" --print-output)"
 else
   echo "Preparing the app ..."
-  SOURCE="$(python3 tools/prepare-app.py "$SOURCE" --print-output)"
+  SOURCE="$(python3 tools/prepare-app.py "$SOURCE" --version "$VERSION" --print-output)"
 fi
 if [ ! -f "${SOURCE:-}" ]; then
   echo "prepare-app.py did not produce a file. The app was not built." >&2
@@ -105,6 +109,16 @@ fi
 if [ ! -d "$OUT/Raphael.app" ]; then
   echo "The build did not produce $OUT/Raphael.app" >&2
   exit 1
+fi
+
+# Finder, Get Info and the Dock should show the same number as Settings.
+VSTRIP="${VERSION#v}"
+PLIST="$OUT/Raphael.app/Contents/Info.plist"
+if [ -f "$PLIST" ]; then
+  /usr/libexec/PlistBuddy -c "Set :CFBundleShortVersionString $VSTRIP" "$PLIST" 2>/dev/null \
+    || /usr/libexec/PlistBuddy -c "Add :CFBundleShortVersionString string $VSTRIP" "$PLIST"
+  /usr/libexec/PlistBuddy -c "Set :CFBundleVersion $VSTRIP" "$PLIST" 2>/dev/null \
+    || /usr/libexec/PlistBuddy -c "Add :CFBundleVersion string $VSTRIP" "$PLIST"
 fi
 
 hdiutil create \
