@@ -542,9 +542,15 @@ Do these in order, every time:
 2. Build and sign on a Mac, with `--version 1.1.0 --identity ... --notary-profile ...`.
 3. Build and sign on Windows, with `-Version 1.1.0 -CertPath ...`.
 4. Check both: `spctl` on the Mac, `signtool verify` on Windows.
-5. Attach `Raphael.dmg` and `Raphael.exe` to a GitHub release.
+5. Attach `Raphael.dmg` and `RaphaelSetup.exe` to a GitHub release. Keep those
+   exact names: the links in `host/latest.json` end with them. Add
+   `Raphael.exe` too if you also send the plain program.
 6. Set `"version"` to `"1.1.0"` in `host/latest.json`, then deploy the server
    yourself, when you decide the release is ready. Nothing does this for you.
+
+Before step 5, run both tests: `python3 tests/smoke.py` and
+`python3 tests/app.py`. The second one opens the app in a headless Chrome and
+uses it. Close a running Raphael first: the app keeps its own address.
 
 Without certificates, do steps 1, 5 and 6 only, and tell your friends to repeat
 the unsigned step each time.
@@ -611,7 +617,17 @@ store reviews. Nothing in this folder does it yet.
 
 - `python3 tests/smoke.py` passes. It sends the same requests the app sends:
   the setup check, the model list, the browser permission check, a normal chat,
-  a wrong key, a model pull, and a missing key.
+  a wrong key, a model pull, and a missing key. It also sends odd requests:
+  a 3 MB body, broken JSON, a JSON list, a file request, a secret-path update
+  file, and a site that is not on the allowed list. Each gets a clear answer
+  and the server stays awake.
+- `python3 tests/app.py` passes. It makes a fresh copy of the Mac app in a temp
+  folder, points it at a fake server, starts it, and uses it in a headless
+  Chrome: a message goes to the model and comes back, a plain command answers
+  with no model, Settings opens and names the version, This device names the
+  Mac and the browser, and Check for updates finds the newer build and its
+  link. To be sure the test can fail, I ran it once with an update file that
+  offered the same version: it failed, as it should.
 - `python3 -m py_compile` passes for every Python file.
 - `bash -n packaging/build-macos.sh` passes.
 - `tools/prepare-app.py` changed every line in both of your app files, the
