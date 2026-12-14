@@ -1,6 +1,6 @@
 {
-  "version": "1.0.0",
-  "notes": "First release.",
+  "version": "1.0.1",
+  "notes": "Full screen keeps the top bar. New chat works during a reply. The email subject no longer repeats the text. The Crunchyroll check is faster and opens no page.",
   "page": "https://github.com/idrxppsycho/Raphael/releases/latest",
   "mac": "https://github.com/idrxppsycho/Raphael/releases/latest/download/Raphael.dmg",
   "win": "https://github.com/idrxppsycho/Raphael/releases/latest/download/Raphael.exe"
