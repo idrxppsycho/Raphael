@@ -399,7 +399,9 @@ time. Every new version needs the same step again.
 
 **The friend on a Mac**
 
-1. Open `Raphael.dmg` and drag `Raphael` into the **Applications** folder.
+1. Open `Raphael.dmg`. A window shows **Raphael** on the left and
+   **Applications** on the right, with a gold arrow between them. Drag Raphael
+   onto Applications.
 2. Open Applications, hold Control and click `Raphael`, then choose **Open**.
 3. A window says macOS cannot check the app. Press **Open** in that window.
 
