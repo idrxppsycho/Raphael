@@ -156,7 +156,7 @@ footer{margin-top:20px; color:#6f847d; font-size:11px; letter-spacing:.22em; tex
 <body>
 <canvas id="aura" aria-hidden="true"></canvas>
 <div class="hud l" aria-hidden="true">RAPHAEL &middot; MODEL GATEWAY</div>
-<div class="hud r" aria-hidden="true"><span id="hudState">ONLINE</span> &middot; __VERSION__</div>
+<div class="hud r" aria-hidden="true"><span id="hudState">ONLINE</span> &middot; __VERSION__ &middot; build __BUILD__</div>
 
 <main>
   <div class="orb" aria-hidden="true">
@@ -325,7 +325,7 @@ def human_time(seconds):
     return "%d day%s %d hr" % (days, "" if days == 1 else "s", hours % 24)
 
 
-def render(model, advertise, provider, key_set, uptime, url, api, version):
+def render(model, advertise, provider, key_set, uptime, url, api, version, build=""):
     """Fill the page with this server's facts. Every value is escaped."""
     e = html.escape
     return (
@@ -339,4 +339,5 @@ def render(model, advertise, provider, key_set, uptime, url, api, version):
         .replace("__UPTIME__", e(human_time(uptime)))
         .replace("__HOST__", e(str(url)))
         .replace("__VERSION__", e(str(version)))
+        .replace("__BUILD__", e(str(build)))
     )
