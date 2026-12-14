@@ -57,7 +57,8 @@ What it changes:
      saved.
  21. Calendar: "what's on my calendar today" lists the Mac Calendar app.
      "what's on my schedule" still means the app's own list.
- 22. News: "what's the news" reads the BBC world news feed.
+ 22. News: "what's the news" reads the BBC world news feed, and the next ask
+     brings other stories.
  23. "What can you do?" lists the things Raphael can do, without the AI.
  24. Crunchyroll picks: "what anime should I watch" names titles from the
      site's own For You rows and leaves out the watchlist.
@@ -80,9 +81,13 @@ What it changes:
  32. Crunchyroll check: the episode count runs six shows at a time with a
      timeout on every request, so the check answers sooner. The check no longer
      opens a page by itself: Settings, Apps, Crunchyroll has Open login page.
- 33. Email: a comma after the address is dropped, so "name@x.com, saying hello"
+  33. Email: a comma after the address is dropped, so "name@x.com, saying hello"
      sends to name@x.com.
- 28. This device: Settings, General starts with the operating system and
+  34. News: each ask brings the next stories, not the same four. "whats the news"
+     works without the apostrophe.
+  35. Updates: the app also reads the newest release from GitHub, so a new build
+     shows up even when the server's update file is old or the server is asleep.
+  28. This device: Settings, General starts with the operating system and
      browser, a microphone test, an allow-notifications button and a copy
      button for a short report. A new browser profile gets one quiet chat
      line that points to it.
@@ -239,15 +244,31 @@ def t_news(a):
     req = urllib.request.Request('https://feeds.bbci.co.uk/news/world/rss.xml', headers={'User-Agent': 'Mozilla/5.0 Raphael'})
     try: xml = urllib.request.urlopen(req, timeout=8).read().decode('utf-8', 'ignore')
     except Exception as e: return R(False, "I couldn't reach the news: " + str(e)[:80])
+    if not xml: return R(False, "I couldn't reach the news: the feed was empty")
+    import html as _html
     titles = []
-    for it in re.findall(r'<item\b.*?</item>', xml, re.S)[:6]:
+    for it in re.findall(r'<item\b.*?</item>', xml, re.S)[:20]:
         m = re.search(r'<title>(.*?)</title>', it, re.S)
         if not m: continue
         t = re.sub(r'<!\[CDATA\[(.*?)\]\]>', r'\1', m.group(1))
-        t = re.sub(r'\s+', ' ', t).strip()
-        if t: titles.append(t)
+        t = re.sub(r'\s+', ' ', _html.unescape(t)).strip()
+        if t and t not in titles: titles.append(t)
     if not titles: return R(False, "I couldn't read the news feed.")
-    return R(True, 'Top world news: ' + '; '.join(titles[:4]) + '.', True)
+    # Asking again should bring other stories, not the same four. Remember the
+    # last titles shown and take the next four, so the answer changes until the
+    # feed itself moves on.
+    seen_path = os.path.join(os.path.expanduser('~/.raphael'), 'news-seen.json')
+    try: seen = [str(x) for x in json.load(open(seen_path)) if isinstance(x, str)]
+    except Exception: seen = []
+    fresh = [t for t in titles if t not in seen]
+    if not fresh: seen, fresh = [], titles       # a full cycle is done, so start again
+    if len(fresh) < 4: fresh = fresh + [t for t in titles if t not in fresh]
+    pick = fresh[:4]
+    try:
+        os.makedirs(os.path.dirname(seen_path), exist_ok=True)
+        json.dump((seen + pick)[-20:], open(seen_path, 'w'))   # remember the whole feed, so the cycle is 20 stories
+    except Exception: pass
+    return R(True, 'Top world news: ' + '; '.join(pick) + '.', True)
 
 TOOLS = {k[2:]: v for k, v in globals().items() if k.startswith('t_')}"""
 
@@ -350,7 +371,7 @@ PARSER_NEW = r"""  if (/^(?:what can you do|help|commands|what do you do|list yo
     if (!subject && /^\s*about\b/i.test(rest)) subject = body.length > 48 ? body.slice(0, 48).replace(/\s+\S*$/, '') + '…' : body;   // a topic is a reason; saying is only the text
     return [{ tool: 'send_email', args: { to: m[1], subject, body } }];
   }
-  if (/^(?:what(?:'s| is) (?:the )?news(?: today)?|news|headlines|top (?:news|stories)|what(?:'s| is) happening(?: in the world)?)$/i.test(s)) return [{ tool: 'news', args: {} }];
+  if (/^(?:(?:what(?:'s|s| is)?|give me|tell me|show me|read me)\s+(?:in\s+)?(?:the\s+)?(?:world\s+|latest\s+)?news(?:\s+today)?|(?:any|latest|today'?s)\s+news(?:\s+today)?|news(?:\s+today)?|headlines|top\s+(?:news|stories)|what(?:'s|s| is)?\s+happening(?:\s+in\s+the\s+world)?)$/i.test(s)) return [{ tool: 'news', args: {} }];
   if (/^(?:what(?:'s| is) on my calendar(?: today)?|what(?:'s| is) on (?:the )?calendar(?: today)?|my calendar(?: today)?|calendar(?: today)?|what do i have (?:on )?(?:today|my calendar))$/i.test(s)) return [{ tool: 'calendar_today', args: {} }];
   if (/^(?:what|which)\s+anime\s+(?:should i watch|do you recommend|would i like)/i.test(s) || /^(?:recommend|suggest)\s+(?:me\s+)?(?:some\s+)?anime$/i.test(s) || /^(?:what|which)\s+(?:anime|shows?)\s+(?:are good|is good|should i watch)$/i.test(s) || /^anime for me$/i.test(s) || /^what(?:'s| is) good on crunchyroll$/i.test(s)) return [{ tool: 'crunchy_recommend', args: {} }];
 """
@@ -413,18 +434,37 @@ UPDATE_JS = r"""/* ---- updates: ask the server for the newest desktop build ---
 const APP_VERSION = '__VERSION__';
 const vNum = (v) => String(v || '').replace(/^v/i, '').split(/[.\-+ ]/).map((x) => parseInt(x, 10) || 0);
 const vNewer = (a, b) => { const x = vNum(a), y = vNum(b); for (let i = 0; i < Math.max(x.length, y.length); i++) { if ((x[i] || 0) !== (y[i] || 0)) return (x[i] || 0) > (y[i] || 0); } return false; };
+const UPDATE_REPO = 'idrxppsycho/Raphael';
+/* The newest release on GitHub, as a second source. The server's update file can
+   be old, or the server can be asleep; the release page is still right. */
+const ghLatest = async () => {
+  try {
+    const r = await fetch('https://api.github.com/repos/' + UPDATE_REPO + '/releases/latest', { headers: { Accept: 'application/vnd.github+json' }, cache: 'no-store', signal: AbortSignal.timeout(8000) });
+    if (!r.ok) return null;
+    const j = await r.json();
+    const v = String((j && j.tag_name) || '').replace(/^v/i, '').trim();
+    if (!v) return null;
+    const dl = (ext) => {
+      const a = ((j && j.assets) || []).find((x) => String((x && x.name) || '').toLowerCase().endsWith(ext));
+      return a && a.browser_download_url ? a.browser_download_url : 'https://github.com/' + UPDATE_REPO + '/releases/latest/download/Raphael' + ext;
+    };
+    return { version: v, page: (j && j.html_url) || 'https://github.com/' + UPDATE_REPO + '/releases/latest', mac: dl('.dmg'), win: dl('.exe') };
+  } catch (e) { return null; }
+};
 const updateCheck = async (quiet) => {
   const base = String((S && S.url) || '').replace(/\/+$/, '');
-  if (!/^https?:\/\//.test(base)) return { text: 'Set your server address first, in Advanced settings.', error: true };
-  let j;
-  try {
+  let j = null, why = '';
+  if (!/^https?:\/\//.test(base)) why = 'there is no server address';
+  else try {
     const r = await fetch(base + '/update.json?t=' + Date.now(), { cache: 'no-store', signal: AbortSignal.timeout(8000) });
     if (!r.ok) throw new Error('the server answered ' + r.status);
     j = await r.json();
   } catch (e) {
-    const why = e && e.name === 'TimeoutError' ? 'the server did not answer in time' : (e && e.message ? e.message : '');
-    return { text: "I couldn't check for updates" + (why ? ' (' + why + ')' : '') + '.', error: true };
+    why = e && e.name === 'TimeoutError' ? 'the server did not answer in time' : (e && e.message ? e.message : '');
   }
+  const g = await ghLatest();
+  if (g && (!j || !String(j.version || '').trim() || vNewer(g.version, j.version))) j = g;
+  if (!j) return { text: "I couldn't check for updates" + (why ? ' (' + why + ')' : '') + '.', error: true };
   try { ls.set('updateAt', Date.now()); } catch (e) {}
   const latest = String((j && j.version) || '').trim();
   if (!latest) return { text: 'The update file has no version yet.', error: true };
