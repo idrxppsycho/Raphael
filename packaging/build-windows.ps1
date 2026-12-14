@@ -125,6 +125,8 @@ if (Test-Path $icon) {
 Invoke-ps2exe @opts
 
 if (-not (Test-Path $exe)) { throw "The build did not produce $exe" }
+# Inno Setup compiles from a temp folder, so a relative path would point there.
+$exePath = (Resolve-Path $exe).Path
 
 # Sign the program, so Windows shows your name and not "unknown publisher".
 $signed = $false
@@ -198,7 +200,7 @@ if (-not $NoInstaller) {
             if (-not (Test-Path $script)) { throw "windows-installer.iss is missing from packaging\" }
             $text = Get-Content -Raw $script
             $text = $text.Replace('#define AppVersion "1.0.0"', "#define AppVersion `"$Version`"")
-            $text = $text.Replace('#define SourceExe "Raphael.exe"', "#define SourceExe `"$exe`"")
+            $text = $text.Replace('#define SourcePath "Raphael.exe"', "#define SourcePath `"$exePath`"")
             $outDir = (Resolve-Path $Out).Path
             $text = $text.Replace("OutputDir=.", "OutputDir=$outDir")
             $icon = Join-Path $SourceDir "Raphael.ico"
