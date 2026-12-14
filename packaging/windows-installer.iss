@@ -36,10 +36,8 @@ OutputBaseFilename=RaphaelSetup
 Compression=lzma2
 SolidCompression=yes
 WizardStyle=modern
-ArchitecturesInstallIn64BitMode=x64compatible
-#if FileExists(AddBackslash(SourcePath) + "Raphael.ico")
+; Your picture. The build removes this line when Raphael.ico is missing.
 SetupIconFile={#SourceIcon}
-#endif
 UninstallDisplayIcon={app}\{#SourceExe}
 ; Windows shows this in Apps and features.
 UninstallDisplayName={#AppName}
