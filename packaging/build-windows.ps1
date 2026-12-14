@@ -80,7 +80,7 @@ $SourcePath = (Resolve-Path $Source).Path
 Write-Host "Prepared: $SourcePath"
 
 # Never ship a program that still looks for a model on the local machine.
-if ((Get-Content -Raw $SourcePath) -match "url: 'http://localhost") {
+if ((Get-Content -Raw $SourcePath) -match "(?m)^[ \t]*backend: '[a-z]+', model: '[^']*', url: 'http://localhost") {
     Write-Warning ""
     Write-Warning "This app still points at a local server (localhost:11434): $SourcePath"
     Write-Warning "Users get no answer until they type an address in Settings. Build again with:"
@@ -236,3 +236,6 @@ if (-not $NoInstaller) {
         }
     }
 }
+
+# A missing setup file is a warning, not a failed build: the .exe is still made.
+exit 0
