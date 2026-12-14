@@ -47,6 +47,7 @@ SOFT = [
 # Good to have, but Render does not read them. A missing one is only a note.
 EXTRAS = [
     ("tools/prepare-app.py", "points the app at the server"),
+    ("tools/release.py", "starts a new version in one step"),
     ("tools/check-server.py", "checks the live server"),
     ("tests/smoke.py", "tests the server code"),
     ("tests/app.py", "tests the Mac app in a real browser"),

@@ -45,7 +45,7 @@ CHROME = [
 ]
 
 FAILS = []
-SEEN = {"chat": 0}
+SEEN = {"chat": 0, "messages": []}
 
 
 def check(name, ok, detail=""):
@@ -114,9 +114,9 @@ class FakeHost(BaseHTTPRequestHandler):
         path = self.path.split("?")[0].rstrip("/")
         n = int(self.headers.get("Content-Length") or 0)
         try:
-            self.rfile.read(n)
+            body = self.rfile.read(n)
         except OSError:
-            pass
+            body = b""
         if path == "/api/pull":
             raw = b'{"status":"success"}\n'
             self.send_response(200)
@@ -128,9 +128,28 @@ class FakeHost(BaseHTTPRequestHandler):
             return
         if path == "/api/chat":
             SEEN["chat"] += 1
-            return self._send(200, {"message": {"role": "assistant",
-                                                "content": '{"say":"ok from the fake model","actions":[],"observe":false}'},
-                                     "done": True})
+            raw = body.decode("utf-8", "ignore")
+            last = ""
+            try:
+                msgs = json.loads(raw).get("messages") or []
+                last = next((str(m.get("content") or "") for m in reversed(msgs)
+                             if m.get("role") == "user"), "")
+            except Exception:
+                pass
+            SEEN["messages"].append(last)
+            low = last.lower()
+            if "slow" in low:
+                time.sleep(4)
+                content = '{"say":"ok from the slow model","actions":[],"observe":false}'
+            elif "example@gmail.com" in low and "saying" in low:
+                # The model repeats the text as a subject and a body. The app must
+                # drop the subject, because the user said "saying".
+                content = json.dumps({"say": "", "observe": False, "actions": [
+                    {"tool": "send_email", "args": {"to": "example@gmail.com",
+                                                    "subject": "hello", "body": "hello"}}]})
+            else:
+                content = '{"say":"ok from the fake model","actions":[],"observe":false}'
+            return self._send(200, {"message": {"role": "assistant", "content": content}, "done": True})
         return self._send(404, {"error": {"message": "no such path"}})
 
 
@@ -224,7 +243,13 @@ def main():
             return 1
         for item in json.loads(said[-1]).get("checks", []):
             check(item.get("name", "?"), bool(item.get("ok")), item.get("detail", ""))
-        check("the model was called once", SEEN["chat"] == 1, "%d call(s)" % SEEN["chat"])
+        msgs = SEEN["messages"]
+        check("the model was called once for a normal message", msgs.count("hello from the test") == 1, str(msgs))
+        check("a plain command did not call the model", "what can you do" not in msgs, str(msgs))
+        check("the instant email did not call the model", "send an email to example@gmail.com saying hello" not in msgs, str(msgs))
+        check("the model handles the other email words", "send an email now to example@gmail.com saying hello" in msgs, str(msgs))
+        check("the slow turn reached the model", "slow hello" in msgs, str(msgs))
+        check("a cancel did not call the model", "no" not in msgs, str(msgs))
     finally:
         for proc in (chrome_proc, app):
             if proc and proc.poll() is None:

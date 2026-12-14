@@ -71,6 +71,14 @@ What it changes:
      and names a newer build. --version stamps the number; a second build on a
      ready file keeps it up to date. The server reads the manifest from
      host/latest.json.
+ 29. Full screen keeps the top bar, so Settings, New chat and the tabs are
+     always one click away.
+ 30. New chat works while Raphael is thinking, and a failed turn no longer
+     locks the chat.
+ 31. Email: "saying hello" is the text only. The subject stays empty, even
+     when the model fills both with the same words.
+ 32. Crunchyroll check: the episode count runs six shows at a time with a
+     timeout on every request, so the check answers sooner.
  28. This device: Settings, General starts with the operating system and
      browser, a microphone test, an allow-notifications button and a copy
      button for a short report. A new browser profile gets one quiet chat
@@ -94,6 +102,8 @@ import sys
 # The settings panel gets a little more polish. Added in one block, so the
 # app's own CSS is not touched.
 STYLE = """
+/* ---- full screen: the top bar stays, so Settings and New chat are always there ---- */
+body.fs #bar{position:static;transform:none;background:none;z-index:2}
 /* ---- settings: a cleaner panel ---- */
 #drawer{width:396px;padding:20px 22px;gap:15px;background:linear-gradient(180deg,rgba(7,20,22,.94),rgba(4,11,12,.96));box-shadow:-30px 0 80px #000b}
 .drawer-head{padding-bottom:12px;border-bottom:1px solid #ffffff12}
@@ -947,6 +957,204 @@ if (DEFAULTS.backend === 'hosted' && (S.backend === 'anthropic' || S.backend ===
     ("backup js", True,
      "$('testBtn').onclick = async () => { $('testOut').textContent = 'Testing…'; const r = await api.testAI(); $('testOut').textContent = r.text; };",
      "$('testBtn').onclick = async () => { $('testOut').textContent = 'Testing…'; const r = await api.testAI(); $('testOut').textContent = r.text; };\n" + BACKUP_JS),
+    # ---- overnight fixes: full screen, chat refresh, email subject, anime check ----
+    # The top bar used to tuck away in full screen, so Settings and New chat were
+    # out of reach. It now stays where it is.
+    ("fullscreen bar", True,
+     r"""// Full screen: button, F11, and a header that tucks away (hover the top edge to bring it back).
+(() => {
+  const bar = $('bar'), btn = $('fsBtn'), ico = $('fsIco'); let fs = false, hideT = 0;
+  const OUT = 'M2 6V2h4M10 2h4v4M14 10v4h-4M6 14H2v-4', IN = 'M6 2v4H2M14 6h-4V2M10 14v-4h4M2 10h4v4';
+  const detect = () => !!document.fullscreenElement || (innerWidth >= screen.width - 1 && innerHeight >= screen.height - 1 && screen.height > 400);
+  const show = (on) => { clearTimeout(hideT); bar.classList.toggle('show', on); };
+  const sync = () => {
+    const f = detect(); if (f === fs) return; fs = f;
+    document.body.classList.toggle('fs', f); ico.setAttribute('d', f ? IN : OUT);
+    btn.title = f ? 'Exit full screen (F11 / Esc)' : 'Full screen (F11)';
+    if (f) { show(true); hideT = setTimeout(() => { if (!bar.matches(':hover') && !bar.contains(document.activeElement)) show(false); }, 2200); } else show(false);
+  };
+  const toggle = () => { try { if (document.fullscreenElement) document.exitFullscreen(); else document.documentElement.requestFullscreen().catch(() => {}); } catch (e) {} };
+  btn.onclick = toggle;
+  document.addEventListener('keydown', (e) => { if (e.key === 'F11') { e.preventDefault(); toggle(); } });
+  document.addEventListener('fullscreenchange', sync); addEventListener('resize', sync);
+  document.addEventListener('mousemove', (e) => { if (!fs) return; if (e.clientY <= 8) show(true); else if (e.clientY > 80 && !bar.contains(document.activeElement)) show(false); }, { passive: true });
+  bar.addEventListener('focusin', () => { if (fs) show(true); });
+  sync();
+})();""",
+     r"""// Full screen: the button and F11 switch it. The top bar stays where it is,
+// so Settings, New chat and the tabs are always one click away.
+(() => {
+  const btn = $('fsBtn'), ico = $('fsIco'); let fs = false;
+  const OUT = 'M2 6V2h4M10 2h4v4M14 10v4h-4M6 14H2v-4', IN = 'M6 2v4H2M14 6h-4V2M10 14v-4h4M2 10h4v4';
+  const sync = () => {
+    const f = !!document.fullscreenElement; if (f === fs) return; fs = f;
+    document.body.classList.toggle('fs', f); ico.setAttribute('d', f ? IN : OUT);
+    btn.title = f ? 'Exit full screen (F11 / Esc)' : 'Full screen (F11)';
+  };
+  const toggle = () => { try { if (document.fullscreenElement) document.exitFullscreen(); else document.documentElement.requestFullscreen().catch(() => {}); } catch (e) {} };
+  btn.onclick = toggle;
+  document.addEventListener('keydown', (e) => { if (e.key === 'F11') { e.preventDefault(); toggle(); } });
+  document.addEventListener('fullscreenchange', sync);
+  sync();
+})();"""),
+    # "New chat" did nothing while Raphael was thinking. Now it always works: the
+    # reload drops the old turn, which is what a new chat means.
+    ("new chat anytime", True,
+     r"""$('clearBtn').onclick = () => { if (!busy) { chatHist = []; location.reload(); } };""",
+     r"""$('clearBtn').onclick = () => { chatHist = []; busy = false; location.reload(); };   // works even while Raphael is thinking; the reload drops the old turn"""),
+    # A failed turn left busy=true, so the chat stayed locked. Release it, and say
+    # what happened.
+    ("chat unlock", True,
+     r"""async function submit(text, fromVoice = false) {
+  text = text.trim(); if (!text || busy) return;
+  busy = true; view('chat'); addMsg('user', text);
+  const typing = addMsg('bot', 'Thinking…', 'typing');
+  const r = await api.send({ text, history: chatHist.slice(-10) });
+  typing.remove();
+  r.replies.forEach((x) => addMsg('bot', x.text, x.error ? 'err' : ''));
+  const said = r.replies.map((x) => x.text).join(' ');
+  chatHist.push({ role: 'user', content: text }, { role: 'assistant', content: said });
+  if (S.speakMode === 'always' || (S.speakMode === 'voiceOnly' && fromVoice)) speak(said);
+  busy = false;
+}""",
+     r"""async function submit(text, fromVoice = false) {
+  text = text.trim(); if (!text || busy) return;
+  busy = true; view('chat'); addMsg('user', text);
+  const typing = addMsg('bot', 'Thinking…', 'typing');
+  try {
+    const r = await api.send({ text, history: chatHist.slice(-10) });
+    typing.remove();
+    (r.replies || []).forEach((x) => addMsg('bot', x.text, x.error ? 'err' : ''));
+    const said = (r.replies || []).map((x) => x.text).join(' ');
+    chatHist.push({ role: 'user', content: text }, { role: 'assistant', content: said });
+    if (S.speakMode === 'always' || (S.speakMode === 'voiceOnly' && fromVoice)) speak(said);
+  } catch (e) {
+    typing.remove();
+    addMsg('bot', 'I could not finish that: ' + (e && e.message ? e.message : e), 'err');
+  } finally { busy = false; }   // a failed turn must not lock the chat
+}"""),
+    # "name@x.com, saying hello" put the comma into the body. Drop it.
+    ("email comma", True,
+     r"""    const rest = String(m[2] || '').trim();""",
+     r"""    const rest = String(m[2] || '').replace(/^\s*[,;:]\s*/, '').trim();   // "saying hello" can come after a comma too"""),
+    # "saying hello" is the text of the email, never the subject.
+    ("email saying", True,
+     r"""    if (!subject && /^\s*about\b/i.test(rest)) subject =""",
+     r"""    if (/^\s*(?:saying|to\s+say|that\s+says)\b/i.test(rest)) subject = '';   // "saying ..." is the text only, never a subject
+    if (!subject && /^\s*about\b/i.test(rest)) subject ="""),
+    # The model sometimes fills both subject and body with the same words. When
+    # the user said "saying ...", keep the subject empty.
+    ("email tool subject", True,
+     r"""    to = String(to || '').trim(); subject = String(subject || '').trim(); body = String(body || '').trim();
+    if (PLAT !== 'darwin') return bad('Email works on Mac only for now.');""",
+     r"""    to = String(to || '').trim(); subject = String(subject || '').trim(); body = String(body || '').trim();
+    const said = String(window.__raphLastUser || '');
+    if (subject && body && !/\bsubject\b/i.test(said) && /(?:\bsaying|\bto say|\bthat says)\b/i.test(said)) {
+      const flat = (x) => String(x).toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
+      const s2 = flat(subject), b2 = flat(body);
+      if (s2 && b2 && (s2 === b2 || (' ' + b2 + ' ').includes(' ' + s2 + ' '))) subject = '';   // the model repeated the text as a subject
+    }
+    if (PLAT !== 'darwin') return bad('Email works on Mac only for now.');"""),
+    ("exec remembers text", True,
+     r"""async function exec(actions, userText = null) {          // userText set => LLM-proposed actions, so gate them
+  const out = []; let dropped = 0;""",
+     r"""async function exec(actions, userText = null) {          // userText set => LLM-proposed actions, so gate them
+  window.__raphLastUser = userText || '';                 // send_email reads it, to tell "saying ..." from a subject
+  const out = []; let dropped = 0;"""),
+    # The Crunchyroll check counted episodes one show after another, so fifteen
+    # shows took a long time. Six at a time, and no request can hang.
+    ("cr faster count", True,
+     r"""    // How many? Count aired, unwatched episodes of that season from the episode you're up to (best effort).
+    if (cap.token && cap.acct) for (const f of found.slice(0, 15)) {
+      try {
+        if (!f.season) continue;
+        const eps = await get(`/content/v2/cms/seasons/${encodeURIComponent(f.season)}/episodes?locale=en-US`);
+        const list = (eps && Array.isArray(eps.data)) ? eps.data : []; if (!list.length) continue;
+        const ph = await get(`/content/v2/${encodeURIComponent(cap.acct)}/playheads?content_ids=${list.map((e) => e.id).join(',')}&locale=en-US`);
+        const done = new Set(((ph && ph.data) || []).filter((x) => x.fully_watched).map((x) => x.content_id));
+        const aired = list.filter((e) => { const d = Date.parse(e.episode_air_date || e.availability_starts || ''); return !d || d <= Date.now(); });
+        const todo = aired.filter((e) => !done.has(e.id) && (!isFinite(f.from) || !isFinite(Number(e.sequence_number)) || Number(e.sequence_number) >= f.from));
+        f.count = Math.max(1, todo.length);
+      } catch {}
+    }""",
+     r"""    // How many? Count aired, unwatched episodes of that season from the episode you're up to (best effort).
+    // Six shows at a time. One after another, fifteen shows made the check feel stuck.
+    if (cap.token && cap.acct) {
+      const shows = found.slice(0, 15), one = async (f) => {
+        try {
+          if (!f.season) return;
+          const eps = await get(`/content/v2/cms/seasons/${encodeURIComponent(f.season)}/episodes?locale=en-US`);
+          const list = (eps && Array.isArray(eps.data)) ? eps.data : []; if (!list.length) return;
+          const ph = await get(`/content/v2/${encodeURIComponent(cap.acct)}/playheads?content_ids=${list.map((e) => e.id).join(',')}&locale=en-US`);
+          const done = new Set(((ph && ph.data) || []).filter((x) => x.fully_watched).map((x) => x.content_id));
+          const aired = list.filter((e) => { const d = Date.parse(e.episode_air_date || e.availability_starts || ''); return !d || d <= Date.now(); });
+          const todo = aired.filter((e) => !done.has(e.id) && (!isFinite(f.from) || !isFinite(Number(e.sequence_number)) || Number(e.sequence_number) >= f.from));
+          f.count = Math.max(1, todo.length);
+        } catch {}
+      };
+      for (let i = 0; i < shows.length; i += 6) await Promise.all(shows.slice(i, i + 6).map(one));
+    }"""),
+    ("cr get timeout", True,
+     r"""    const get = (path) => ev(`fetch(${JSON.stringify(base + path)}, { headers: { Authorization: ${JSON.stringify(cap.token)} } }).then((r) => r.ok ? r.json() : null).catch(() => null)`);""",
+     r"""    const get = (path) => ev(`fetch(${JSON.stringify(base + path)}, { headers: { Authorization: ${JSON.stringify(cap.token)} }, signal: AbortSignal.timeout(7000) }).then((r) => r.ok ? r.json() : null).catch(() => null)`);"""),
+    ("cr faster settle", True,
+     r"""    const settle = async (ms) => { const t0 = Date.now(); while (Date.now() - t0 < ms) { if (cap.bodies.length) return 'ok'; const s = await ev(CR_STATE); if (s) return s; await sleep(500); } return 'timeout'; };""",
+     r"""    const settle = async (ms) => { const t0 = Date.now(); while (Date.now() - t0 < ms) { if (cap.bodies.length) return 'ok'; const s = await ev(CR_STATE); if (s) return s; await sleep(250); } return 'timeout'; };"""),
+    ("cr faster close", True,
+     r"""  } finally { try { await Promise.race([c.send('Browser.close'), new Promise((r) => setTimeout(r, 3000))]); } catch {} c.close(); }   // clean exit so the sign-in cookie is saved""",
+     r"""  } finally { try { await Promise.race([c.send('Browser.close'), new Promise((r) => setTimeout(r, 1200))]); } catch {} c.close(); }   // clean exit so the sign-in cookie is saved"""),
+    ("cr test text", True,
+     r"""(this can take a few minutes)'; const r = await crunchyCheck();""",
+     r"""(usually well under a minute)'; const r = await crunchyCheck();"""),
+    ("cr nodata text", True,
+     r"""  return bad("I couldn't read your Crunchyroll watchlist this time" + (r.msg ? ' (' + r.msg + ')' : '') + '. Try again in a moment.');""",
+     r"""  if (r.error === 'nodata') return bad("Crunchyroll's watchlist page did not finish loading this time, so I stopped. Try again in a moment. If it keeps happening, sign in once in Settings, Apps, Crunchyroll.");
+  return bad("I couldn't read your Crunchyroll watchlist this time" + (r.msg ? ' (' + r.msg + ')' : '') + '. Try again in a moment.');"""),
+    # The counting step becomes a small function, so it can be tested with made-up
+    # shows and no network.
+    ("cr count fn", True,
+     r"""    // How many? Count aired, unwatched episodes of that season from the episode you're up to (best effort).
+    // Six shows at a time. One after another, fifteen shows made the check feel stuck.
+    if (cap.token && cap.acct) {
+      const shows = found.slice(0, 15), one = async (f) => {
+        try {
+          if (!f.season) return;
+          const eps = await get(`/content/v2/cms/seasons/${encodeURIComponent(f.season)}/episodes?locale=en-US`);
+          const list = (eps && Array.isArray(eps.data)) ? eps.data : []; if (!list.length) return;
+          const ph = await get(`/content/v2/${encodeURIComponent(cap.acct)}/playheads?content_ids=${list.map((e) => e.id).join(',')}&locale=en-US`);
+          const done = new Set(((ph && ph.data) || []).filter((x) => x.fully_watched).map((x) => x.content_id));
+          const aired = list.filter((e) => { const d = Date.parse(e.episode_air_date || e.availability_starts || ''); return !d || d <= Date.now(); });
+          const todo = aired.filter((e) => !done.has(e.id) && (!isFinite(f.from) || !isFinite(Number(e.sequence_number)) || Number(e.sequence_number) >= f.from));
+          f.count = Math.max(1, todo.length);
+        } catch {}
+      };
+      for (let i = 0; i < shows.length; i += 6) await Promise.all(shows.slice(i, i + 6).map(one));
+    }""",
+     r"""    // How many? Count aired, unwatched episodes of that season from the episode you're up to (best effort).
+    if (cap.token && cap.acct) await crCountShows(found, cap.acct, get);"""),
+    ("cr count helper", True,
+     r"""async function crRun(wsUrl, wantProfile, wantRails) {""",
+     r"""// Count aired, unwatched episodes for up to fifteen shows, six at a time. One
+// after another, fifteen shows made the check feel stuck.
+async function crCountShows(found, acct, get) {
+  const shows = found.slice(0, 15), one = async (f) => {
+    try {
+      if (!f.season) return;
+      const eps = await get(`/content/v2/cms/seasons/${encodeURIComponent(f.season)}/episodes?locale=en-US`);
+      const list = (eps && Array.isArray(eps.data)) ? eps.data : []; if (!list.length) return;
+      const ph = await get(`/content/v2/${encodeURIComponent(acct)}/playheads?content_ids=${list.map((e) => e.id).join(',')}&locale=en-US`);
+      const done = new Set(((ph && ph.data) || []).filter((x) => x.fully_watched).map((x) => x.content_id));
+      const aired = list.filter((e) => { const d = Date.parse(e.episode_air_date || e.availability_starts || ''); return !d || d <= Date.now(); });
+      const todo = aired.filter((e) => !done.has(e.id) && (!isFinite(f.from) || !isFinite(Number(e.sequence_number)) || Number(e.sequence_number) >= f.from));
+      f.count = Math.max(1, todo.length);
+    } catch {}
+  };
+  for (let i = 0; i < shows.length; i += 6) await Promise.all(shows.slice(i, i + 6).map(one));
+}
+async function crRun(wsUrl, wantProfile, wantRails) {"""),
+    ("cr count exposed", True,
+     r"""window.__cr = { refresh: crRefresh, check: crunchyCheck, native, pending: () => crPending, take: (text) => { const n = crPending; crPending = null; return n ? crPick(text, n) : null; } };""",
+     r"""window.__cr = { refresh: crRefresh, check: crunchyCheck, count: crCountShows, native, pending: () => crPending, take: (text) => { const n = crPending; crPending = null; return n ? crPick(text, n) : null; } };"""),
 )
 
 # The app settings line. It is the only line with the brain, the model and the

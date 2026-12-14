@@ -296,6 +296,10 @@ It makes these changes:
 | Adds world news | "what's the news" reads the BBC world news feed. |
 | Adds "What can you do?" | A short list of what Raphael can do, without using the AI. |
 | Adds anime picks | "what anime should I watch" names titles from Crunchyroll's own For You rows and leaves out your watchlist. |
+| Keeps the top bar in full screen | Settings, New chat and the tabs used to slide away in full screen and come back only near the top edge. They now stay in place. |
+| Makes New chat work while Raphael thinks | The button did nothing during a reply. It now starts a new chat at once. A failed reply also releases the chat instead of locking it. |
+| Stops the email subject repeating the text | "email example@gmail.com saying hello" gave a subject and a body of "hello". The subject now stays empty when you say "saying ...", even if the AI fills both with the same words. |
+| Speeds up the Crunchyroll check | The episode count ran one show after another. It now runs six at a time, and no request can hang. |
 | Updates the starter buttons | Nine buttons, each the exact words a real command needs. |
 | Puts the cursor in the chat box on first run | You can type at once. |
 | Drops creativity from 0.7 to 0.3 | Steadier JSON, so commands fire more often. |
@@ -534,6 +538,23 @@ Never commit the `.pfx` file or the password. The build script reads the
 password from the command line, so use a private computer, or sign on a
 machine that holds the certificate.
 
+### Start it in one step
+
+The first half of the checklist is one command:
+
+```bash
+python3 tools/release.py --show              # what is released right now
+python3 tools/release.py 1.1.0 --notes "Faster start and a new update button"
+```
+
+It makes both app files again with the new number and the address they already
+had, then sets the version and the notes in `host/latest.json`. It refuses a
+number that is not newer, and a version where the app would point at
+localhost. Then it prints the rest of the checklist.
+
+It builds nothing, uploads nothing and deploys nothing. The old files are never
+changed: it writes `...-ready`, then updates that file next time.
+
 ### Release checklist
 
 Do these in order, every time:
@@ -545,8 +566,9 @@ Do these in order, every time:
 5. Attach `Raphael.dmg` and `RaphaelSetup.exe` to a GitHub release. Keep those
    exact names: the links in `host/latest.json` end with them. Add
    `Raphael.exe` too if you also send the plain program.
-6. Set `"version"` to `"1.1.0"` in `host/latest.json`, then deploy the server
-   yourself, when you decide the release is ready. Nothing does this for you.
+6. Set `"version"` to `"1.1.0"` in `host/latest.json` (`tools/release.py` does
+   this for you), then deploy the server yourself, when you decide the release
+   is ready. Nothing does this for you.
 
 Before step 5, run both tests: `python3 tests/smoke.py` and
 `python3 tests/app.py`. The second one opens the app in a headless Chrome and
@@ -707,6 +729,19 @@ store reviews. Nothing in this folder does it yet.
   titles, left out the title already on the watchlist, and removed a duplicate.
 - The nine starter buttons show the new words, and the Crunchyroll panel has
   "Check watchlist" and "What should I watch?".
+- In headless Chrome, the top bar stayed in place with the full-screen style on.
+- "New chat" was pressed while a slow reply was still coming: the page reloaded,
+  the chat was empty, and the next message answered. A failed reply also left
+  the chat usable.
+- "send an email to example@gmail.com saying hello" made the draft without the
+  AI, with `Subject: (none)` and `hello` as the body. A phrase the app leaves to
+  the AI made the same draft, even when the model set both subject and body to
+  "hello". "no" cancelled it and nothing was sent.
+- The Crunchyroll count was run on 13 made-up shows: 12 with seasons, one
+  without, and one broken answer. It found the unwatched episode, kept the other
+  counts, and finished in about half a second. The old one-at-a-time loop would
+  have taken about three seconds. This is a fake list, not a live check:
+  Crunchyroll needs your saved login and blocks test browsers.
 
 ## What I could not check
 

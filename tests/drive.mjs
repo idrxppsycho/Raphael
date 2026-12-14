@@ -101,6 +101,50 @@ try {
   await js("(() => { const c = document.querySelector('#closeSettings'); if (c) c.click(); return true; })()");
   const shut = await until("!document.querySelector('#drawer').classList.contains('open')", 8000);
   note("Settings closes", !!shut);
+  // 8. The Crunchyroll count uses made-up shows: six at a time, and a slow or
+  // broken request cannot stop the rest.
+  const counted = await js("(async () => { const sleep = (ms) => new Promise((r) => setTimeout(r, ms)); const get = async (p) => { if (p.includes('FAIL')) throw new Error('no answer'); await sleep(120); if (p.includes('playheads')) return { data: [{ content_id: 'a1', fully_watched: true }] }; if (p.includes('/seasons/')) return { data: [{ id: 'a1', sequence_number: 1, episode_air_date: '2020-01-01' }, { id: 'a2', sequence_number: 2, episode_air_date: '2020-01-01' }, { id: 'a3', sequence_number: 3, episode_air_date: '2099-01-01' }] }; return null; }; const shows = Array.from({ length: 12 }, (_, i) => ({ title: 'Show ' + i, season: 'S' + i, from: 1, count: 1 })); shows.push({ title: 'No season', from: 1, count: 7 }, { title: 'Bad answer', season: 'FAIL', from: 1, count: 2 }); const t0 = performance.now(); await window.__cr.count(shows, 'acct', get); return { first: shows[0].count, last: shows[11].count, blank: shows[12].count, bad: shows[13].count, ms: Math.round(performance.now() - t0) }; })()");
+  note("the Crunchyroll count finds the unwatched episodes", !!counted && counted.first === 1 && counted.last === 1, JSON.stringify(counted));
+  note("a show with no season keeps its count", !!counted && counted.blank === 7, JSON.stringify(counted));
+  note("a broken request keeps the count", !!counted && counted.bad === 2, JSON.stringify(counted));
+  note("the Crunchyroll count runs six at a time", !!counted && counted.ms < 1500, JSON.stringify(counted));
+
+  // 9. Full screen keeps the top bar: no tuck-away, so Settings and New chat stay put.
+  await js("document.body.classList.add('fs')");
+  const bar = await js("(() => { const b = document.getElementById('bar'); const r = b.getBoundingClientRect(); const s = getComputedStyle(b); return { top: Math.round(r.top), h: Math.round(r.height), pos: s.position, tf: s.transform, btn: !!document.getElementById('fsBtn') }; })()");
+  note("full screen keeps the top bar", !!bar && bar.top >= 0 && bar.h >= 40 && bar.pos === "static" && bar.tf === "none", JSON.stringify(bar));
+  note("full screen has its button", !!bar && bar.btn, JSON.stringify(bar));
+  await js("document.body.classList.remove('fs')");
+
+  // 10. "saying hello" is the text of the mail, not a subject.
+  await js(ask("send an email to example@gmail.com saying hello"));
+  const draft = await until(reply("Send this email?"), 15000);
+  note("an email draft appears", !!draft, draft || "no draft");
+  note("the draft has no subject", !!draft && draft.includes("Subject: (none)"), draft);
+  note("the draft has the words as the body", !!draft && /\n\nhello\n\nReply yes/.test(draft), draft);
+
+  // 11. The model's duplicate subject is dropped too.
+  await js(ask("send an email now to example@gmail.com saying hello"));
+  const draft2 = await until("(() => { const d = [...document.querySelectorAll('#log .bot .bubble')].filter((x) => x.textContent.includes('Send this email?')); return d.length >= 2 ? d[d.length - 1].textContent : ''; })()", 20000);
+  note("the model's email draft appears", !!draft2, draft2 || "no second draft");
+  note("the model's duplicate subject is dropped", !!draft2 && draft2.includes("Subject: (none)"), draft2);
+  await js(ask("no"));
+  const cancelled = await until(reply("I did not send the email"), 15000);
+  note("no cancels the email", !!cancelled, cancelled || "no cancel message");
+
+  // 12. New chat works while Raphael is thinking, and the chat is usable after it.
+  await js(ask("slow hello"));
+  const thinking = await until("!!document.querySelector('#log .bubble.typing')", 5000);
+  note("the app shows that it is thinking", !!thinking);
+  await js("window.__beforeReload = 1; document.querySelector('#clearBtn').click(); true");
+  const reloaded = await until("(() => !window.__beforeReload && !!document.querySelector('#input'))()", 20000);
+  note("New chat reloads while thinking", !!reloaded);
+  const left = await js("document.querySelectorAll('#log .msg').length");
+  note("the new chat is empty", left === 0, left);
+  await js(ask("what can you do"));
+  const helped2 = await until(reply("Here are a few things I can do"), 15000);
+  note("the chat works after the new chat", !!helped2, helped2 || "no help text");
+
 } catch (e) {
   note("the page stayed usable", false, e.message);
 } finally {
