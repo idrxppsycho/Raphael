@@ -169,6 +169,7 @@ footer{margin-top:20px; color:#6f847d; font-size:11px; letter-spacing:.22em; tex
 
   <section class="panel">
     <div class="row"><span>Thinking with</span><b>__MODEL__</b></div>
+    <div class="row"><span>Free backups</span><b>__BACKUPS__</b></div>
     <div class="row"><span>App asks for</span><b>__ADVERTISE__</b></div>
     <div class="row"><span>Provider</span><b>__PROVIDER__</b></div>
     <div class="row"><span>AI key</span><b class="__KEYCLASS__">__KEY__</b></div>
@@ -325,13 +326,14 @@ def human_time(seconds):
     return "%d day%s %d hr" % (days, "" if days == 1 else "s", hours % 24)
 
 
-def render(model, advertise, provider, key_set, uptime, url, api, version):
+def render(model, advertise, provider, key_set, uptime, url, api, version, backups="none"):
     """Fill the page with this server's facts. Every value is escaped."""
     e = html.escape
     return (
         STATUS_PAGE
         .replace("__API__", e(str(api)))
         .replace("__MODEL__", e(str(model)))
+        .replace("__BACKUPS__", e(str(backups)))
         .replace("__ADVERTISE__", e(str(advertise)))
         .replace("__PROVIDER__", e(str(provider)))
         .replace("__KEY__", "set" if key_set else "missing")
