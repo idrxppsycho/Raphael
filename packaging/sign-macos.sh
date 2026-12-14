@@ -70,12 +70,17 @@ fi
 
 if [ "$CHECK" = "1" ]; then
   echo "Ready: the signing tools are here and this identity is in your keychain."
-  if [ -n "$PROFILE" ] && command -v xcrun >/dev/null 2>&1; then
+  if [ -n "$PROFILE" ]; then
+    if ! command -v xcrun >/dev/null 2>&1; then
+      echo "xcrun is missing, so notarization cannot work. Run: xcode-select --install" >&2
+      exit 1
+    fi
     if xcrun notarytool history --keychain-profile "$PROFILE" >/dev/null 2>&1; then
       echo "Ready: the notary profile '$PROFILE' works."
     else
-      echo "The notary profile '$PROFILE' does not work yet. Make it with:"
-      echo "  xcrun notarytool store-credentials $PROFILE --apple-id YOU@EXAMPLE.COM --team-id TEAMID --password APP-SPECIFIC-PASSWORD"
+      echo "The notary profile '$PROFILE' does not work yet. Make it with:" >&2
+      echo "  xcrun notarytool store-credentials $PROFILE --apple-id YOU@EXAMPLE.COM --team-id TEAMID --password APP-SPECIFIC-PASSWORD" >&2
+      exit 1
     fi
   fi
   exit 0
@@ -96,8 +101,10 @@ if [ -n "$APP" ]; then
     ENT_ARGS=(--entitlements "$ENT")
   fi
   # --options runtime turns on the hardened runtime, which notarization needs.
-  codesign --force --deep --options runtime --timestamp "${ENT_ARGS[@]}" --sign "$IDENTITY" "$APP"
-  codesign --verify --deep --strict --verbose=2 "$APP"
+  # No --deep: PyInstaller already signs the files inside the app, and --deep is
+  # deprecated. Sign the bundle itself, so the Info.plist stays sealed.
+  codesign --force --options runtime --timestamp "${ENT_ARGS[@]}" --sign "$IDENTITY" "$APP"
+  codesign --verify --strict --verbose=2 "$APP"
   echo "Signed: $APP"
 fi
 
@@ -125,5 +132,9 @@ fi
 
 echo ""
 echo "Check the result with:"
-echo "  spctl -a -vvv -t install \"$DMG\"   (for a disk image)"
-echo "  spctl -a -vvv \"$APP\"              (for an app)"
+if [ -n "$DMG" ]; then
+  echo "  spctl -a -t open --context context:primary-signature -v \"$DMG\""
+fi
+if [ -n "$APP" ]; then
+  echo "  spctl -a -vvv -t exec \"$APP\""
+fi

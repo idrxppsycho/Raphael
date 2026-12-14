@@ -44,10 +44,15 @@ if ! command -v python3 >/dev/null 2>&1; then
 fi
 
 # Check the signing setup first: a typo here would otherwise waste the whole build.
+ENT_FILE="packaging/macos-entitlements.plist"
+SIGN_ARGS=()
 if [ -n "$IDENTITY" ]; then
   CHECK_ARGS=(--check --identity "$IDENTITY")
   if [ -n "$NOTARY" ]; then CHECK_ARGS+=(--notary-profile "$NOTARY"); fi
   bash packaging/sign-macos.sh "${CHECK_ARGS[@]}"
+  # PyInstaller signs every file inside the app, which notarization needs.
+  SIGN_ARGS=(--codesign-identity "$IDENTITY")
+  if [ -f "$ENT_FILE" ]; then SIGN_ARGS+=(--osx-entitlements-file "$ENT_FILE"); fi
 fi
 
 # Find the app. Both the old and the new file names work.
@@ -115,6 +120,7 @@ fi
   --name Raphael \
   --osx-bundle-identifier com.raphael.assistant \
   ${ICON_ARGS:+$ICON_ARGS} \
+  ${SIGN_ARGS[@]+"${SIGN_ARGS[@]}"} \
   --distpath "$OUT" \
   --workpath build \
   --specpath build \
@@ -133,12 +139,23 @@ if [ -f "$PLIST" ]; then
     || /usr/libexec/PlistBuddy -c "Add :CFBundleShortVersionString string $VSTRIP" "$PLIST"
   /usr/libexec/PlistBuddy -c "Set :CFBundleVersion $VSTRIP" "$PLIST" 2>/dev/null \
     || /usr/libexec/PlistBuddy -c "Add :CFBundleVersion string $VSTRIP" "$PLIST"
+  # A hardened app without these strings gets error -1743 from AppleScript,
+  # and macOS shows no message when the microphone is asked for.
+  add_str() {
+    /usr/libexec/PlistBuddy -c "Set :$1 $2" "$PLIST" 2>/dev/null \
+      || /usr/libexec/PlistBuddy -c "Add :$1 string $2" "$PLIST"
+  }
+  add_str NSAppleEventsUsageDescription "Raphael uses AppleScript to set the volume, control apps and read your calendar when you ask."
+  add_str NSMicrophoneUsageDescription "Raphael listens only after you tap the mic or say the wake word."
 fi
 
 # Sign the app before it goes into the disk image, so the copy inside is signed.
 if [ -n "$IDENTITY" ]; then
   bash packaging/sign-macos.sh --app "$OUT/Raphael.app" --identity "$IDENTITY"
 else
+  # The plist edit above breaks the signature PyInstaller made. Re-sign it ad-hoc,
+  # so the local copy is valid. Gatekeeper still calls it unsigned.
+  codesign --force --sign - "$OUT/Raphael.app" >/dev/null 2>&1 || true
   echo "Not signed. Add --identity \"Developer ID Application: ...\" to sign it."
 fi
 

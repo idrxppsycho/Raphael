@@ -9,6 +9,7 @@
 #   -Version <text>   version number to stamp on the program
 #   -CertPath <file>  sign the exe with this .pfx certificate
 #   -CertPass <text>  the password of the .pfx
+#   -CertThumbprint <hex>  sign with a certificate already in Windows, no .pfx
 #
 # Without -CertPath the build still works, but Windows shows a warning.
 # Needs internet once, to install the ps2exe module. -ModelUrl also needs
@@ -20,7 +21,8 @@ param(
     [string]$Version = "1.0.0",
     [string]$ModelUrl = "",
     [string]$CertPath = "",
-    [string]$CertPass = ""
+    [string]$CertPass = "",
+    [string]$CertThumbprint = ""
 )
 
 $ErrorActionPreference = "Stop"
@@ -102,8 +104,7 @@ if (-not (Test-Path $exe)) { throw "The build did not produce $exe" }
 
 # Sign the program, so Windows shows your name and not "unknown publisher".
 $signed = $false
-if ($CertPath) {
-    if (-not (Test-Path $CertPath)) { throw "No certificate at $CertPath" }
+if ($CertPath -or $CertThumbprint) {
     $signtool = (Get-Command signtool.exe -ErrorAction SilentlyContinue).Source
     if (-not $signtool) {
         $kits = Join-Path ${env:ProgramFiles(x86)} "Windows Kits\10\bin"
@@ -117,9 +118,18 @@ if ($CertPath) {
     if (-not $signtool) {
         throw "signtool.exe was not found. Install the Windows SDK, or sign the exe on the machine that has the certificate."
     }
+    $signArgs = @("sign", "/fd", "SHA256", "/td", "SHA256", "/tr", "http://timestamp.digicert.com")
+    if ($CertThumbprint) {
+        $signArgs += @("/sha1", $CertThumbprint)
+    } else {
+        if (-not (Test-Path $CertPath)) { throw "No certificate at $CertPath" }
+        $signArgs += @("/f", $CertPath)
+        if ($CertPass) { $signArgs += @("/p", $CertPass) }
+    }
+    $signArgs += $exe
     Write-Host "Signing $exe ..."
-    & $signtool sign /fd SHA256 /td SHA256 /tr http://timestamp.digicert.com /f $CertPath /p $CertPass $exe
-    if ($LASTEXITCODE -ne 0) { throw "Signing failed. Check the certificate and its password." }
+    & $signtool @signArgs
+    if ($LASTEXITCODE -ne 0) { throw "Signing failed. Check the certificate, its password, or the thumbprint." }
     & $signtool verify /pa $exe
     if ($LASTEXITCODE -ne 0) { throw "The signature did not verify." }
     $signed = $true
@@ -133,4 +143,5 @@ if ($signed) {
 } else {
     Write-Host "Not signed. Windows warns about an unknown publisher: More info -> Run anyway."
     Write-Host "To sign it, add: -CertPath C:\path\cert.pfx -CertPass <password>"
+    Write-Host "or: -CertThumbprint <thumbprint of a certificate installed in Windows>"
 }
