@@ -87,6 +87,8 @@ What it changes:
      works without the apostrophe.
   35. Updates: the app also reads the newest release from GitHub, so a new build
      shows up even when the server's update file is old or the server is asleep.
+  36. Model: the online app asks for the real model the server runs, by name. The
+     local Ollama fallback keeps its own small model.
   28. This device: Settings, General starts with the operating system and
      browser, a microphone test, an allow-notifications button and a copy
      button for a short report. A new browser profile gets one quiet chat
@@ -552,6 +554,32 @@ DEVICE_NOTICE = r"""try {
 
 MAC_ONLY = {"urllib parse", "services"}
 CHANGES = (
+    # The online app used to ask for "gemma2:2b" while the server ran another
+    # model. Now it asks for the real name, and the Ollama fallback keeps its
+    # own small model. The server still answers to the old name for old apps.
+    ("hosted model name", True,
+     "const DEFAULTS = {",
+     "const HOSTED_MODEL = 'deepseek-v4.1-flash-1214';   // the real model behind the online server\n"
+     "const DEFAULTS = {"),
+    ("hosted chat model", True,
+     "{ model: S.model, stream: false,",
+     "{ model: S.backend === 'hosted' ? HOSTED_MODEL : S.model, stream: false,"),
+    ("hosted tags model", True,
+     "    const want = S.model.includes(':') ? S.model : S.model + ':latest';",
+     "    const wantModel = S.backend === 'hosted' ? HOSTED_MODEL : S.model;\n"
+     "    const want = wantModel.includes(':') ? wantModel : wantModel + ':latest';"),
+    ("hosted pull name 1", True,
+     "      prog(`Downloading ${S.model}…`, 0);",
+     "      prog(`Downloading ${wantModel}…`, 0);"),
+    ("hosted pull name 2", True,
+     "body: JSON.stringify({ model: S.model, stream: true })",
+     "body: JSON.stringify({ model: wantModel, stream: true })"),
+    ("hosted pull name 3", True,
+     "error: `Could not download ${S.model}.`",
+     "error: `Could not download ${wantModel}.`"),
+    ("hosted pull name 4", True,
+     "          prog(`Downloading ${S.model}…`, o.total ? o.completed / o.total : null);",
+     "          prog(`Downloading ${wantModel}…`, o.total ? o.completed / o.total : null);"),
     ("online brain", True,
      '<option value="ollama">Ollama (local, private)</option>',
      '<option value="hosted">Raphael server (online)</option>'

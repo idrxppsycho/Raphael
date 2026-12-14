@@ -167,6 +167,22 @@ def check_updates(root):
         say(PASS, "host/app.py", "serves /update.json")
 
 
+def check_model_names(root):
+    """The server and the app must ask for the same model. The server default is
+    in host/app.py and the app default is in tools/prepare-app.py, so a rename
+    can miss one. This check stops that."""
+    app = text_of(root / "host" / "app.py")
+    prep = text_of(root / "tools" / "prepare-app.py")
+    a = re.search(r'os\.environ\.get\("ADVERTISE_MODEL",\s*"([^"]+)"\)', app)
+    p = re.search(r"HOSTED_MODEL = '([^']+)'", prep)
+    if not a or not p:
+        say(NOTE, "model names", "not stated in both files, so there is nothing to compare")
+    elif a.group(1) == p.group(1):
+        say(PASS, "model names agree", a.group(1))
+    else:
+        say(FAIL, "model names differ", "server says '%s', app says '%s'" % (a.group(1), p.group(1)))
+
+
 def check_blueprint(root):
     """Read the runtime out of render.yaml, without a YAML parser."""
     text = text_of(root / "render.yaml")
@@ -226,6 +242,7 @@ def main():
         check_server_files(root)
     check_extras(root)
     check_updates(root)
+    check_model_names(root)
     check_blueprint(root)
     check_secrets(root)
 
