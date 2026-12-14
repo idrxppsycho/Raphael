@@ -39,10 +39,10 @@ if (-not (Get-Command python -ErrorAction SilentlyContinue)) {
 }
 if ($ModelUrl) {
     Write-Host "Preparing the app for $ModelUrl ..."
-    $prepared = python tools/prepare-app.py $Source --url $ModelUrl --print-output
+    $prepared = python tools/prepare-app.py $Source --url $ModelUrl --version $Version --print-output
 } else {
     Write-Host "Preparing the app ..."
-    $prepared = python tools/prepare-app.py $Source --print-output
+    $prepared = python tools/prepare-app.py $Source --version $Version --print-output
 }
 if ($LASTEXITCODE -ne 0) { throw "prepare-app.py failed. The app was not built." }
 $Source = "$prepared".Trim()
