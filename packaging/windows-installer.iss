@@ -11,6 +11,8 @@
 #define AppPublisher "idrxppsycho"
 #define AppUrl "https://github.com/idrxppsycho/Raphael"
 #define SourceExe "Raphael.exe"
+; The build fills this one with the full path of the built program.
+#define SourcePath "Raphael.exe"
 #define SourceIcon "Raphael.ico"
 
 [Setup]
@@ -50,7 +52,7 @@ Name: "desktopicon"; Description: "Create a desktop shortcut"; GroupDescription:
 Name: "startwithwindows"; Description: "Start Raphael when I sign in"; GroupDescription: "Startup:"; Flags: unchecked
 
 [Files]
-Source: "{#SourceExe}"; DestDir: "{app}"; Flags: ignoreversion
+Source: "{#SourcePath}"; DestDir: "{app}"; Flags: ignoreversion
 
 [Icons]
 ; Start Menu: one entry, and its own folder in All programs.
