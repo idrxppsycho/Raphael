@@ -92,6 +92,18 @@ def get(url, headers=None, timeout=20):
     return urllib.request.urlopen(req, timeout=timeout)
 
 
+def head(url, timeout=20):
+    req = urllib.request.Request(url, method="HEAD")
+    return urllib.request.urlopen(req, timeout=timeout)
+
+
+def post_raw(url, data, headers=None, timeout=20):
+    """Send bytes as they are, so a broken body can be tested."""
+    req = urllib.request.Request(url, data=data, method="POST",
+                                 headers={"Content-Type": "application/json", **(headers or {})})
+    return urllib.request.urlopen(req, timeout=timeout)
+
+
 def wait_up(url, seconds=15):
     end = time.time() + seconds
     while time.time() < end:
@@ -246,6 +258,64 @@ def main():
             post(base + "/api/chat", body).read()
             check("MAX_TOKENS=0 sends no cap upstream",
                   SEEN.get("max_tokens") is None, SEEN.get("max_tokens"))
+
+        # 11. Odd requests never break the server, and the update file is the
+        #     one in the repo.
+        with head(base + "/update.json") as r:
+            check("HEAD /update.json answers", r.status == 200, r.status)
+            check("HEAD /update.json sends no body", not r.read(), "a body was sent")
+            check("HEAD /update.json is JSON",
+                  "application/json" in (r.headers.get("Content-Type") or ""))
+        j = json.loads(get(base + "/s3cret/update.json").read())
+        check("the secret path serves /update.json too", "version" in j, j)
+        local = json.loads((ROOT / "host" / "latest.json").read_text(encoding="utf-8"))
+        check("/update.json is host/latest.json", j.get("version") == local.get("version"),
+              "%s != %s" % (j.get("version"), local.get("version")))
+        for label, fun, want in (
+            ("an unknown page is a 404", lambda: get(base + "/api/nope"), 404),
+            ("a file request is not the page", lambda: get(base + "/favicon.ico"), 404),
+            ("no messages is a 400", lambda: post(base + "/api/chat", {"model": "gemma2:2b"}), 400),
+            ("a broken body is a 400", lambda: post_raw(base + "/api/chat", b"{oops"), 400),
+            ("a JSON list is a 400", lambda: post_raw(base + "/api/chat", b"[1,2,3]"), 400),
+            ("a 3 MB body is a 413", lambda: post_raw(base + "/api/chat", b"{\"x\":\"" + b"a" * 3_000_000 + b"\"}"), 413),
+        ):
+            try:
+                fun()
+                check(label, False, "no error raised")
+            except urllib.error.HTTPError as e:
+                raw = e.read()
+                ok = e.code == want
+                try:
+                    ok = ok and "message" in (json.loads(raw).get("error") or {})
+                except ValueError:
+                    ok = False
+                check(label, ok, "%s %s" % (e.code, raw[:80]))
+        alive = json.loads(get(base + "/healthz").read())
+        check("the server is still awake after odd requests", alive.get("ok") is True, alive)
+        blank = get(base + "/?utm=x").read().decode()
+        check("the page still opens with a query string", "Raphael is online" in blank)
+
+        # 12. ALLOWED_ORIGINS with a list lets one site in and keeps others out.
+        proc.terminate()
+        proc.wait(timeout=10)
+        proc = subprocess.Popen([sys.executable, str(GATEWAY)],
+                                env=dict(env, ALLOWED_ORIGINS="http://one.example, http://two.example"),
+                                stdout=log, stderr=log)
+        if not wait_up(base + "/healthz"):
+            check("gateway starts with a list of sites", False)
+        else:
+            req = urllib.request.Request(base + "/api/tags", headers={"Origin": "http://one.example"})
+            with urllib.request.urlopen(req, timeout=10) as r:
+                check("a listed site is allowed",
+                      r.headers.get("Access-Control-Allow-Origin") == "http://one.example",
+                      r.headers.get("Access-Control-Allow-Origin"))
+                check("an allowed site gets Vary: Origin",
+                      "origin" in (r.headers.get("Vary") or "").lower(), r.headers.get("Vary"))
+            req = urllib.request.Request(base + "/api/tags", headers={"Origin": "http://evil.example"})
+            with urllib.request.urlopen(req, timeout=10) as r:
+                check("a site that is not listed gets no permission",
+                      r.headers.get("Access-Control-Allow-Origin") is None,
+                      r.headers.get("Access-Control-Allow-Origin"))
     finally:
         proc.terminate()
         try:
