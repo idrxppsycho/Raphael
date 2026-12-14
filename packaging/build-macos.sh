@@ -169,20 +169,128 @@ else
   echo "Not signed. Add --identity \"Developer ID Application: ...\" to sign it."
 fi
 
+# The window a friend sees: a picture that says "Drag Raphael into Applications",
+# the app on its left, the Applications folder on its right. The app goes in
+# first, then the link, then the picture.
+STAGE="$OUT/.dmg-stage"
+cleanup_dmg() {
+  rm -rf "$STAGE" "$OUT/Raphael-rw.dmg" "$OUT/.dmg-base.png"
+}
+trap cleanup_dmg EXIT
+rm -rf "$STAGE" "$OUT/Raphael.dmg"
+mkdir -p "$STAGE/.background"
+ditto "$OUT/Raphael.app" "$STAGE/Raphael.app"
+ln -s /Applications "$STAGE/Applications"
+
+# The picture: 520 x 260, matching the window. Icon spots: app (150,160),
+# Applications (320,160), so the arrow runs between them.
+python3 - "$STAGE/.background/background.png" <<'PY'
+import struct, sys, zlib
+w, h = 520, 260
+rows = []
+for y in range(h):
+    row = bytearray(b"\x00")
+    for x in range(w):
+        # A soft gold wash, brighter in the middle, so text stays readable.
+        t = 1 - min(1.0, ((x - 260) ** 2 + (y - 130) ** 2) ** 0.5 / 340.0)
+        r = 250 - int(6 * t)
+        g = 247 - int(5 * t)
+        b = 240 - int(6 * t)
+        if 182 <= x <= 240 and 156 <= y <= 164:
+            r, g, b = 176, 132, 44        # a thin arrow line
+        if 220 <= x <= 240 and 144 <= y <= 176:
+            if abs(160 - y) <= (240 - x) * 0.7:
+                r, g, b = 176, 132, 44    # the arrow head
+        row += bytes((r, g, b))
+    rows.append(bytes(row))
+raw = b"".join(rows)
+def chunk(kind, data):
+    return (struct.pack(">I", len(data)) + kind + data +
+            struct.pack(">I", zlib.crc32(kind + data) & 0xFFFFFFFF))
+png = (b"\x89PNG\r\n\x1a\n" +
+       chunk(b"IHDR", struct.pack(">IIBBBBB", w, h, 8, 2, 0, 0, 0)) +
+       chunk(b"IDAT", zlib.compress(raw, 9)) + chunk(b"IEND", b""))
+open(sys.argv[1], "wb").write(png)
+PY
+
 hdiutil create \
   -volname "Raphael" \
-  -srcfolder "$OUT/Raphael.app" \
-  -ov -format UDZO \
-  "$OUT/Raphael.dmg" >/dev/null
+  -srcfolder "$STAGE" \
+  -format UDRW \
+  "$OUT/Raphael-rw.dmg" >/dev/null
 
-# Sign the disk image, then notarize it when a profile is given.
-if [ -n "$IDENTITY" ]; then
-  if [ -n "$NOTARY" ]; then
-    bash packaging/sign-macos.sh --dmg "$OUT/Raphael.dmg" --identity "$IDENTITY" --notary-profile "$NOTARY"
-  else
-    bash packaging/sign-macos.sh --dmg "$OUT/Raphael.dmg" --identity "$IDENTITY"
-  fi
+MOUNT=$(hdiutil attach "$OUT/Raphael-rw.dmg" -nobrowse -noautoopen | grep -o '/Volumes/.*' | tail -1)
+if [ -z "$MOUNT" ] || [ ! -d "$MOUNT" ]; then
+  echo "The disk image did not open, so the layout could not be set." >&2
+  exit 1
 fi
+
+# Finder writes the real settings. The words sit in the picture, so no text file
+# is placed on the window: an extra file would only confuse a friend.
+osascript <<'APPLESCRIPT' || echo "Could not set the window layout. The image still works."
+tell application "Finder"
+  tell disk "Raphael"
+    open
+    set current view of container window to icon view
+    set toolbar visible of container window to false
+    set statusbar visible of container window to false
+    set the bounds of container window to {120, 120, 640, 380}
+    set opts to the icon view options of container window
+    set arrangement of opts to not arranged
+    set icon size of opts to 128
+    set text size of opts to 13
+    set background picture of opts to file ".background:background.png"
+    set position of item "Raphael.app" of container window to {150, 160}
+    set position of item "Applications" of container window to {320, 160}
+    update without registering applications
+    delay 1
+    close
+  end tell
+end tell
+APPLESCRIPT
+
+sync
+sleep 1
+hdiutil detach "$MOUNT" >/dev/null 2>&1 || hdiutil detach "$MOUNT" -force >/dev/null 2>&1 || true
+
+# Read-only, compressed, and the last step, so the layout is inside.
+hdiutil convert "$OUT/Raphael-rw.dmg" -format UDZO -o "$OUT/Raphael.dmg" >/dev/null
+rm -rf "$OUT/Raphael-rw.dmg" "$STAGE"
+
+# Check the finished image the way a friend opens it: mount it, ask Finder what
+# it holds and where the two icons sit, then close it. A stop here is a warning:
+# the image still works, but look at it before you send it.
+FINAL=$(hdiutil attach "$OUT/Raphael.dmg" -nobrowse -noautoopen 2>/dev/null | grep -o '/Volumes/.*' | tail -1)
+if [ -z "$FINAL" ] || [ ! -d "$FINAL" ]; then
+  echo "The finished disk image did not open, so it cannot be checked." >&2
+  exit 1
+fi
+sleep 2
+LAYOUT=$(osascript <<'CHECKER' 2>/dev/null || true
+tell application "Finder"
+  tell disk "Raphael"
+    set names to name of every item
+    set appSpot to position of item "Raphael.app"
+    set linkSpot to position of item "Applications"
+  end tell
+end tell
+return (names as string) & "|" & ((item 1 of appSpot) as string) & "," & ((item 2 of appSpot) as string) & "|" & ((item 1 of linkSpot) as string) & "," & ((item 2 of linkSpot) as string)
+CHECKER
+)
+osascript -e 'tell application "Finder" to close (every window whose name is "Raphael")' >/dev/null 2>&1 || true
+hdiutil detach "$FINAL" >/dev/null 2>&1 || hdiutil detach "$FINAL" -force >/dev/null 2>&1 || true
+
+case "$LAYOUT" in
+  *"|150,160|320,160")
+    echo "The window is ready: app at 150,160, Applications at 320,160." ;;
+  "")
+    echo "Finder did not answer. Open the DMG once and check the window before you send it." ;;
+  *)
+    echo "The window reads '$LAYOUT' instead of 150,160 and 320,160."
+    echo "Open the DMG once and move the icons onto the arrow if they are wrong." ;;
+esac
+
+
 
 echo ""
 echo "Done: $OUT/Raphael.app"
