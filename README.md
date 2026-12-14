@@ -347,8 +347,26 @@ the app starts with it. There is no manual edit.
 powershell -ExecutionPolicy Bypass -File .\packaging\build-windows.ps1 -ModelUrl https://raphael-host.onrender.com
 ```
 
-That makes `dist\Raphael.exe`. It uses ps2exe, which packs the script and
-PowerShell into one program. Python 3 is needed for the preparing step.
+That makes `dist\Raphael.exe` and `dist\RaphaelSetup.exe`. It uses ps2exe, which
+packs the script and PowerShell into one program, then Inno Setup, which builds
+the setup file. Python 3 is needed for the preparing step.
+
+Install Inno Setup once on the Windows PC. It is free:
+```powershell
+winget install JRSoftware.InnoSetup
+```
+
+If Inno Setup is not there, the build still makes `Raphael.exe` and prints a
+warning. Run it again after the install. Put `Raphael.ico` next to
+`canonraph-Windows.py` to give the app and the setup file your picture. Add
+`-NoInstaller` to make only the `.exe`.
+
+**What `RaphaelSetup.exe` does**
+
+- Installs Raphael in the user's own folder, so no admin password is needed.
+- Adds a Start Menu entry and a desktop icon.
+- Offers "Start Raphael when I sign in". It is not picked by default.
+- Adds Raphael to Apps and features, so Windows can remove it.
 
 **macOS, on any Mac**
 
@@ -416,15 +434,19 @@ xattr -dr com.apple.quarantine /Applications/Raphael.app
 
 **The friend on Windows**
 
-1. Open `Raphael.exe`. SmartScreen says **Windows protected your PC**.
+1. Open `RaphaelSetup.exe`. SmartScreen says **Windows protected your PC**.
 2. Press **More info**, then **Run anyway**.
 3. A browser download may also warn. Choose **Keep**.
+4. The setup window opens. Press **Install**, then **Finish**.
+
+The friend can uninstall Raphael later in Settings, Apps, Installed apps.
 
 **What to send them**
 
-- The two files from the GitHub task: `Raphael.dmg` and `Raphael.exe`.
+- Two files: `Raphael.dmg` for a Mac, `RaphaelSetup.exe` for Windows.
 - One sentence: "Unsigned app. On Mac, press Open Anyway, as in the README."
-- Tell them not to move the `.exe`. It keeps its settings next to itself.
+- `Raphael.exe` on its own also works. Tell the friend to keep it in one folder,
+  because it saves its settings next to itself.
 
 **When signing becomes worth it**
 
