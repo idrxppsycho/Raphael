@@ -196,6 +196,9 @@ if (-not $NoInstaller) {
             $icon = Join-Path (Split-Path $Source) "Raphael.ico"
             if (Test-Path $icon) {
                 $text = $text.Replace('#define SourceIcon "Raphael.ico"', "#define SourceIcon `"$icon`"")
+            } else {
+                # No picture: drop the line, so Inno does not look for a missing file.
+                $text = $text -replace '(?m)^SetupIconFile=.*\r?\n', ''
             }
             $filled = Join-Path $work "installer.iss"
             Set-Content -Path $filled -Value $text -Encoding UTF8
