@@ -23,6 +23,7 @@ Exit code 0 means Render can build it. 1 means something to fix.
 Plain Python 3, no packages, no key.
 """
 
+import json
 import re
 import sys
 from pathlib import Path
@@ -139,6 +140,29 @@ def check_extras(root):
         say(NOTE, "Dockerfile", "not here. That is fine now: Render runs host/app.py.")
 
 
+def check_updates(root):
+    """The desktop apps read host/latest.json through the server. An old
+    server file without the route is the one fault this check has seen."""
+    manifest = root / "host" / "latest.json"
+    if not manifest.is_file():
+        say(FAIL, "host/latest.json", "missing. The apps have no update file to read.")
+    else:
+        try:
+            data = json.loads(manifest.read_text(encoding="utf-8"))
+            version = str((data or {}).get("version") or "").strip()
+            if version:
+                say(PASS, "host/latest.json", "version " + version)
+            else:
+                say(FAIL, "host/latest.json", "has no version. The apps ignore it.")
+        except (ValueError, AttributeError):
+            say(FAIL, "host/latest.json", "is not valid JSON.")
+    app = text_of(root / "host" / "app.py")
+    if app and "/update.json" not in app:
+        say(FAIL, "host/app.py", "has no /update.json route. Push the newer server file.")
+    elif app:
+        say(PASS, "host/app.py", "serves /update.json")
+
+
 def check_blueprint(root):
     """Read the runtime out of render.yaml, without a YAML parser."""
     text = text_of(root / "render.yaml")
@@ -197,6 +221,7 @@ def main():
     if not deep:
         check_server_files(root)
     check_extras(root)
+    check_updates(root)
     check_blueprint(root)
     check_secrets(root)
 

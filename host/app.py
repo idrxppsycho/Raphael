@@ -272,7 +272,10 @@ class Handler(BaseHTTPRequestHandler):
         """Accept /api/chat and also /<secret>/api/chat, so one hard-to-guess
         address can act as the password."""
         p = urlparse(path).path.rstrip("/")
-        for name in ("/api/version", "/api/tags", "/api/chat", "/api/pull", "/healthz", "/update.json"):
+        # /update.json is not an API path: it takes the secret prefix, not /api.
+        if p == "/update.json" or (p.endswith("/update.json") and "/api" not in p):
+            return "/update.json"
+        for name in ("/api/version", "/api/tags", "/api/chat", "/api/pull", "/healthz"):
             if p == name or p.endswith(name):
                 return name
         return "/" if p in ("", "/") else p
@@ -314,7 +317,7 @@ class Handler(BaseHTTPRequestHandler):
     def do_HEAD(self):
         # Some uptime monitors use HEAD. Answer it without a body.
         path = self._route(self.path)
-        ok = path in ("/healthz", "/api/version", "/api/tags") or self._is_page(path)
+        ok = path in ("/healthz", "/api/version", "/api/tags", "/update.json") or self._is_page(path)
         self.send_response(200 if ok else 404)
         self.send_header("Content-Type", "text/html" if self._is_page(path) else "application/json")
         self.send_header("Content-Length", "0")
