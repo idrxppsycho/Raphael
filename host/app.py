@@ -58,7 +58,18 @@ except (ImportError, SyntaxError):   # when it is run as a plain script
 # Base address of an OpenAI-style provider. Any of these work.
 UPSTREAM_URL = os.environ.get("UPSTREAM_URL", "https://openrouter.ai/api/v1").rstrip("/")
 UPSTREAM_KEY = (os.environ.get("UPSTREAM_KEY") or os.environ.get("OPENROUTER_API_KEY") or "").strip()
-UPSTREAM_MODEL = os.environ.get("UPSTREAM_MODEL", "z-ai/glm-5.3:free").strip()
+UPSTREAM_MODEL = os.environ.get("UPSTREAM_MODEL", "").strip()
+
+# Free models are busy at times. Try the next one when the first is rate-limited
+# or full, so the app still gets an answer. UPSTREAM_MODEL, when set, wins.
+UPSTREAM_MODELS = [x.strip() for x in os.environ.get(
+    "UPSTREAM_MODELS",
+    "z-ai/glm-5.3:free,meta/muse-ember-1.1:free,google/gemma-4-31b-it:free,nvidia/nemotron-3.5-super-vl:free",
+).split(",") if x.strip()]
+if UPSTREAM_MODEL:
+    UPSTREAM_MODELS = [UPSTREAM_MODEL]
+else:
+    UPSTREAM_MODEL = UPSTREAM_MODELS[0]
 
 # The name the app asks for and sees. It is the real model, without the provider
 # part. The gateway maps it to UPSTREAM_MODEL.
@@ -93,41 +104,50 @@ class GatewayError(Exception):
 
 # ------------------------------------------------------------------ upstream
 def _post_upstream(payload):
-    """Send one chat request to the provider. Retries once without JSON mode."""
-    want_json = "response_format" in payload
-    for attempt in (1, 2):
-        body = dict(payload)
-        if attempt == 2:
-            body.pop("response_format", None)
-        req = urllib.request.Request(
-            UPSTREAM_URL + "/chat/completions",
-            data=json.dumps(body).encode("utf-8"),
-            method="POST",
-            headers={
-                "Content-Type": "application/json",
-                "Accept": "application/json",
-                "Authorization": "Bearer " + UPSTREAM_KEY,
-                "User-Agent": "raphael-host/1.0",
-            },
-        )
-        try:
-            return urllib.request.urlopen(req, timeout=UPSTREAM_TIMEOUT)
-        except urllib.error.HTTPError as e:
-            raw = ""
+    """Send one chat request to the provider. Tries the next model when the
+    first is rate-limited or full. Returns (response, model used)."""
+    last = None
+    for model in UPSTREAM_MODELS:
+        want_json = "response_format" in payload
+        for attempt in (1, 2):
+            body = dict(payload)
+            body["model"] = model
+            if attempt == 2:
+                body.pop("response_format", None)
+            req = urllib.request.Request(
+                UPSTREAM_URL + "/chat/completions",
+                data=json.dumps(body).encode("utf-8"),
+                method="POST",
+                headers={
+                    "Content-Type": "application/json",
+                    "Accept": "application/json",
+                    "Authorization": "Bearer " + UPSTREAM_KEY,
+                    "User-Agent": "raphael-host/1.0",
+                },
+            )
             try:
-                raw = e.read().decode("utf-8", "replace")
-            except Exception:
-                pass
-            # Some models do not accept response_format. Ask again without it.
-            if (e.code == 400 and want_json and attempt == 1
-                    and "response_format" in raw.lower()):
-                continue
-            raise GatewayError(502, _explain(e.code, raw))
-        except urllib.error.URLError as e:
-            raise GatewayError(504, "I cannot reach the AI provider. Check UPSTREAM_URL. (%s)" % e.reason)
-        except (TimeoutError, OSError):
-            raise GatewayError(504, "The AI provider did not answer in time. Try again.")
-    raise GatewayError(502, "The AI provider refused the request.")
+                return urllib.request.urlopen(req, timeout=UPSTREAM_TIMEOUT), model
+            except urllib.error.HTTPError as e:
+                raw = ""
+                try:
+                    raw = e.read().decode("utf-8", "replace")
+                except Exception:
+                    pass
+                # Some models do not accept response_format. Ask again without it.
+                if (e.code == 400 and want_json and attempt == 1
+                        and "response_format" in raw.lower()):
+                    continue
+                if e.code in (401, 403):
+                    # A bad key fails every model, so do not try the rest.
+                    raise GatewayError(502, _explain(e.code, raw))
+                last = GatewayError(502, _explain(e.code, raw))
+                break
+            except urllib.error.URLError as e:
+                raise GatewayError(504, "I cannot reach the AI provider. Check UPSTREAM_URL. (%s)" % e.reason)
+            except (TimeoutError, OSError):
+                last = GatewayError(504, "The AI provider did not answer in time. Try again.")
+                break
+    raise last or GatewayError(502, "The AI provider refused the request.")
 
 
 def _explain(code, raw):
@@ -346,7 +366,9 @@ class Handler(BaseHTTPRequestHandler):
             if path == "/api/version":
                 return self._json(200, {"version": VERSION})
             if path == "/healthz":
-                return self._json(200, {"ok": True, "key": bool(UPSTREAM_KEY)})
+                return self._json(200, {"ok": True, "key": bool(UPSTREAM_KEY),
+                                        "model": UPSTREAM_MODEL,
+                                        "models": UPSTREAM_MODELS})
             if path == "/api/tags":
                 names = []
                 for name in [ADVERTISE_MODEL] + MODEL_ALIASES:
@@ -399,7 +421,7 @@ class Handler(BaseHTTPRequestHandler):
             raise GatewayError(503, "The server has no AI key yet. Set UPSTREAM_KEY in the server settings, then try again.")
         # The app always asks for one whole answer, so there is no streaming here.
         payload = _to_openai(body)
-        resp = _post_upstream(payload)
+        resp, used = _post_upstream(payload)
         try:
             data = json.loads(resp.read().decode("utf-8", "replace") or "{}")
         except ValueError:
@@ -415,6 +437,8 @@ class Handler(BaseHTTPRequestHandler):
             # Never pass chain-of-thought to the app: it expects strict JSON.
             raise GatewayError(502, "The model returned no text. It may think before it answers. Use a model that replies directly.")
         out = _ollama_message(content)
+        # Name the model that really answered, not just the first one tried.
+        out["model"] = used.split("/")[-1].replace(":free", "")
         out["done_reason"] = choices[0].get("finish_reason") or "stop"
         return self._json(200, out)
 
