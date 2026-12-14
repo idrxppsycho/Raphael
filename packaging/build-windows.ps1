@@ -7,7 +7,10 @@
 #   -ModelUrl <url>   point the app at your online server before packing it
 #   -Out <folder>     where to put Raphael.exe (default .\dist)
 #   -Version <text>   version number to stamp on the program
+#   -CertPath <file>  sign the exe with this .pfx certificate
+#   -CertPass <text>  the password of the .pfx
 #
+# Without -CertPath the build still works, but Windows shows a warning.
 # Needs internet once, to install the ps2exe module. -ModelUrl also needs
 # Python 3, because tools/prepare-app.py does the edit.
 
@@ -15,7 +18,9 @@ param(
     [string]$Source = "",
     [string]$Out = ".\dist",
     [string]$Version = "1.0.0",
-    [string]$ModelUrl = ""
+    [string]$ModelUrl = "",
+    [string]$CertPath = "",
+    [string]$CertPass = ""
 )
 
 $ErrorActionPreference = "Stop"
@@ -94,8 +99,38 @@ if (Test-Path $icon) {
 Invoke-ps2exe @opts
 
 if (-not (Test-Path $exe)) { throw "The build did not produce $exe" }
+
+# Sign the program, so Windows shows your name and not "unknown publisher".
+$signed = $false
+if ($CertPath) {
+    if (-not (Test-Path $CertPath)) { throw "No certificate at $CertPath" }
+    $signtool = (Get-Command signtool.exe -ErrorAction SilentlyContinue).Source
+    if (-not $signtool) {
+        $kits = Join-Path ${env:ProgramFiles(x86)} "Windows Kits\10\bin"
+        if (Test-Path $kits) {
+            foreach ($k in (Get-ChildItem $kits -Directory | Sort-Object Name -Descending)) {
+                $p = Join-Path $k.FullName "x64\signtool.exe"
+                if (Test-Path $p) { $signtool = $p; break }
+            }
+        }
+    }
+    if (-not $signtool) {
+        throw "signtool.exe was not found. Install the Windows SDK, or sign the exe on the machine that has the certificate."
+    }
+    Write-Host "Signing $exe ..."
+    & $signtool sign /fd SHA256 /td SHA256 /tr http://timestamp.digicert.com /f $CertPath /p $CertPass $exe
+    if ($LASTEXITCODE -ne 0) { throw "Signing failed. Check the certificate and its password." }
+    & $signtool verify /pa $exe
+    if ($LASTEXITCODE -ne 0) { throw "The signature did not verify." }
+    $signed = $true
+}
+
 $size = [math]::Round((Get-Item $exe).Length / 1MB, 1)
 Write-Host ""
 Write-Host "Done: $exe ($size MB)"
-Write-Host "Windows will warn about an unknown publisher. That is normal for an unsigned app."
-Write-Host "Click More info -> Run anyway."
+if ($signed) {
+    Write-Host "Signed. Windows shows your publisher name."
+} else {
+    Write-Host "Not signed. Windows warns about an unknown publisher: More info -> Run anyway."
+    Write-Host "To sign it, add: -CertPath C:\path\cert.pfx -CertPass <password>"
+}
