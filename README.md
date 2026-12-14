@@ -387,10 +387,47 @@ Both builds are unsigned, so the systems warn about an unknown developer.
   `xattr -dr com.apple.quarantine /Applications/Raphael.app`. To remove it, join
   the Apple Developer Program ($99 a year) and notarize the app.
 
+## Give it to a friend, unsigned (free)
+
+You are sharing with people who trust you, so skip the paid certificates for
+now. An unsigned app still works. Each friend does one small step the first
+time. Every new version needs the same step again.
+
+**The friend on a Mac**
+
+1. Open `Raphael.dmg` and drag `Raphael` into the **Applications** folder.
+2. Open Applications, hold Control and click `Raphael`, then choose **Open**.
+3. A window says macOS cannot check the app. Press **Open** in that window.
+
+On macOS 15 and later, the window has no Open button. Then open System Settings,
+**Privacy & Security**, scroll down, and press **Open Anyway**. Type your password.
+After that, Raphael opens like any other app.
+
+If the app still will not open, your friend can run this one line in Terminal:
+```
+xattr -dr com.apple.quarantine /Applications/Raphael.app
+```
+
+**The friend on Windows**
+
+1. Open `Raphael.exe`. SmartScreen says **Windows protected your PC**.
+2. Press **More info**, then **Run anyway**.
+3. A browser download may also warn. Choose **Keep**.
+
+**What to send them**
+
+- The two files from the GitHub task: `Raphael.dmg` and `Raphael.exe`.
+- One sentence: "Unsigned app. On Mac, press Open Anyway, as in the README."
+- Tell them not to move the `.exe`. It keeps its settings next to itself.
+
+**When signing becomes worth it**
+
+When the warnings start costing you trust, or you want the App Store. That is the
+section below. Nothing you do now needs changing for it.
+
 ## Sign the apps before you share them
 
-An unsigned Mac app is refused by macOS 15 and later. An unsigned Windows
-program shows "unknown publisher". Signing needs paid accounts:
+Signing removes the warnings. It needs paid accounts:
 
 | Account | Where | Rough cost |
 | --- | --- | --- |
@@ -480,6 +517,9 @@ Do these in order, every time:
 5. Attach `Raphael.dmg` and `Raphael.exe` to a GitHub release.
 6. Set `"version"` to `"1.1.0"` in `host/latest.json`, then deploy the server
    yourself, when you decide the release is ready. Nothing does this for you.
+
+Without certificates, do steps 1, 5 and 6 only, and tell your friends to repeat
+the unsigned step each time.
 
 ### Without your own computers
 
