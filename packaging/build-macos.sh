@@ -68,7 +68,18 @@ if [ ! -f "${SOURCE:-}" ]; then
 fi
 
 # Prepare the app before packing it. The screens always change; the address
-# changes only when you give one.
+# changes only when you give one. With no address, use the one in the existing
+# ready file, so a rebuild keeps a working address (the build stops if it would
+# leave the app on localhost).
+if [ -z "$MODEL_URL" ] && [ -f "canonraph-macOS-ready.py" ]; then
+  SAVED=$(sed -n "s/.*backend: '[a-z]*', model: '[^']*', url: '\([^']*\)'.*/\1/p" canonraph-macOS-ready.py | head -1)
+  case "$SAVED" in
+    http://localhost*|http://127.*|"") ;;
+    http://*|https://*)
+      MODEL_URL="$SAVED"
+      echo "No --model-url given. Using the saved address: $MODEL_URL" ;;
+  esac
+fi
 if [ -n "$MODEL_URL" ]; then
   case "$MODEL_URL" in
     http://*|https://*) ;;
