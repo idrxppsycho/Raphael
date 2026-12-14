@@ -442,6 +442,7 @@ DEVICE_UI = r"""    <h3 class="sub">This device</h3>
     <p class="hint" id="devOs">Checking this device…</p>
     <div class="drawer-actions"><button id="devMic" class="ghost">Test microphone</button><button id="devNotif" class="ghost">Allow notifications</button><button id="devCopy" class="ghost">Copy device info</button></div>
     <p class="hint" id="devOut"></p>
+    <p class="hint" id="devTip" hidden></p>
 """
 
 DEVICE_HANDLERS = r"""const devOut = $('devOut'), devOs = $('devOs');
@@ -449,8 +450,16 @@ const devOS = () => (window.__raphPlat === 'darwin' ? 'Mac' : window.__raphPlat 
 const devBrowser = () => { const ua = navigator.userAgent; if (/Edg\//.test(ua)) return 'Edge'; if (/OPR\//.test(ua)) return 'Opera'; if (/Firefox\//.test(ua)) return 'Firefox'; if (/Chrome\//.test(ua)) return 'Chrome'; if (/Safari\//.test(ua)) return 'Safari'; return 'browser'; };
 const devSay = (t) => { if (devOut) devOut.textContent = t; };
 const devNotifState = () => { const p = window.Notification ? Notification.permission : 'unsupported'; return p === 'granted' ? 'on' : p === 'denied' ? 'off' : p === 'default' ? 'not asked yet' : 'not supported'; };
-const devDraw = () => { if (devOs) devOs.textContent = devOS() + ' · ' + devBrowser() + ' · notifications ' + devNotifState(); };
+const devVer = (re) => { const m = navigator.userAgent.match(re); return m ? m[1] : ''; };
+const devOSFull = () => { if (window.__raphPlat === 'darwin') { const v = devVer(/Mac OS X (\d+[._]\d+(?:[._]\d+)?)/); return 'macOS' + (v ? ' ' + v.replace(/_/g, '.') : ''); } if (window.__raphPlat === 'win32') { const v = devVer(/Windows NT ([\d.]+)/); return 'Windows' + (v ? ' NT ' + v : ''); } return devOS(); };
+const devBrowserFull = () => { const m = navigator.userAgent.match(/(?:Edg|OPR|Chrome|Firefox|Version)\/([\d.]+)/); return devBrowser() + (m ? ' ' + m[1] : ''); };
+const devDraw = () => {
+  if (devOs) devOs.textContent = devOS() + ' · ' + devBrowser() + ' · notifications ' + devNotifState();
+  const nb = $('devNotif');
+  if (nb) nb.textContent = !window.Notification ? 'No notifications' : Notification.permission === 'granted' ? 'Notifications are on' : Notification.permission === 'denied' ? 'Notifications are off' : 'Allow notifications';
+};
 devDraw();
+if (window.__raphPlat === 'darwin' && $('devTip')) { $('devTip').hidden = false; $('devTip').textContent = 'Crunchyroll needs Screen Recording. The first time it reads the site, allow Chrome in System Settings, Privacy & Security, Screen Recording.'; }
 if ($('devMic')) $('devMic').onclick = async () => {
   if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) { devSay('This browser cannot use a microphone.'); return; }
   devSay('Asking for the microphone…');
@@ -466,12 +475,13 @@ if ($('devMic')) $('devMic').onclick = async () => {
 };
 if ($('devNotif')) $('devNotif').onclick = async () => {
   if (!window.Notification) { devSay('This browser has no notifications.'); return; }
+  if (Notification.permission === 'denied') { devSay('Notifications are blocked. Click the lock icon in the address bar, choose Notifications, then Allow. Then reload this window.'); return; }
   try { await Notification.requestPermission(); } catch (e) {}
   devDraw();
-  devSay(Notification.permission === 'granted' ? 'Notifications are on. Raphael can warn you while you are away.' : 'Notifications are off. Replies still appear in the chat.');
+  devSay(Notification.permission === 'granted' ? 'Notifications are on. Raphael can warn you while you are away.' : 'Notifications are off. Click the lock icon in the address bar, then Notifications, then Allow.');
 };
 if ($('devCopy')) $('devCopy').onclick = async () => {
-  const text = ['Raphael ' + (api.appVersion || 'unknown'), devOS() + ' · ' + devBrowser(), 'Notifications: ' + devNotifState(), 'Address: ' + location.origin].join('\n');
+  const text = ['Raphael ' + (api.appVersion || 'unknown'), devOSFull() + ' · ' + devBrowserFull(), 'Notifications: ' + devNotifState(), 'Address: ' + location.origin].join('\n');
   try { await navigator.clipboard.writeText(text); devSay('Copied. Paste it into a message if you need help.'); return; } catch (e) {}
   const ta = document.createElement('textarea'); ta.value = text; document.body.append(ta); ta.select();
   try { document.execCommand('copy'); devSay('Copied. Paste it into a message if you need help.'); }
@@ -484,7 +494,7 @@ if ($('devCopy')) $('devCopy').onclick = async () => {
 DEVICE_NOTICE = r"""try {
   if (!ls.get('deviceSeen')) {
     ls.set('deviceSeen', '1');
-    setTimeout(() => { try { addMsg('bot', notice('New device. Open Settings, General, to test the microphone and allow notifications.')); } catch (e) {} }, 2500);
+    setTimeout(() => { try { addMsg('bot', notice('Tip: test the microphone and notifications in Settings, General.')); } catch (e) {} }, 2500);
   }
 } catch (e) {}
 """
