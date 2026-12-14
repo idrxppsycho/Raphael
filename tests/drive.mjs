@@ -86,6 +86,7 @@ try {
   note("Settings opens", !!open);
   const ver = await until("(() => { const v = document.querySelector('#verNow'); return v && v.textContent.includes('0.9.0') ? v.textContent : ''; })()", 8000);
   note("Settings names the version", !!ver, ver || "no version line");
+  note("Settings has the Crunchyroll login button", await js("!!document.getElementById('crLogin')"));
   const dev = await js("(document.querySelector('#devOs') || {}).textContent || ''");
   note("This device names the Mac and the browser", /^Mac · \w+ · notifications/.test(dev), dev);
 
@@ -112,14 +113,25 @@ try {
   // 9. Full screen keeps the top bar: no tuck-away, so Settings and New chat stay put.
   await js("document.body.classList.add('fs')");
   const bar = await js("(() => { const b = document.getElementById('bar'); const r = b.getBoundingClientRect(); const s = getComputedStyle(b); return { top: Math.round(r.top), h: Math.round(r.height), pos: s.position, tf: s.transform, btn: !!document.getElementById('fsBtn') }; })()");
-  note("full screen keeps the top bar", !!bar && bar.top >= 0 && bar.h >= 40 && bar.pos === "static" && bar.tf === "none", JSON.stringify(bar));
+  note("full screen keeps the top bar", !!bar && bar.top >= 0 && bar.h >= 40 && bar.pos !== "fixed" && bar.tf === "none", JSON.stringify(bar));
   note("full screen has its button", !!bar && bar.btn, JSON.stringify(bar));
   await js("document.body.classList.remove('fs')");
+  const spot = await js("(() => { const r = document.getElementById('fsBtn').getBoundingClientRect(); return { x: Math.round(r.left + r.width / 2), y: Math.round(r.top + r.height / 2) }; })()");
+  await send("Input.dispatchMouseEvent", { type: "mousePressed", x: spot.x, y: spot.y, button: "left", clickCount: 1 });
+  await send("Input.dispatchMouseEvent", { type: "mouseReleased", x: spot.x, y: spot.y, button: "left", clickCount: 1 });
+  const entered = await until("!!document.fullscreenElement", 5000);
+  note("the full-screen button enters full screen", !!entered);
+  const barFs = await until("(() => { const b = document.getElementById('bar').getBoundingClientRect(); return b.top >= 0 && b.height >= 40 ? 'ok' : ''; })()", 3000);
+  note("the top bar stays visible in the real full screen", !!barFs);
+  await js("document.fullscreenElement && document.exitFullscreen().catch(() => {})");
+  const leftFs = await until("!document.fullscreenElement", 5000);
+  note("full screen turns off again", !!leftFs);
 
   // 10. "saying hello" is the text of the mail, not a subject.
-  await js(ask("send an email to example@gmail.com saying hello"));
+  await js(ask("send an email to example@gmail.com, saying hello"));
   const draft = await until(reply("Send this email?"), 15000);
   note("an email draft appears", !!draft, draft || "no draft");
+  note("the draft address has no comma", !!draft && draft.includes("To: example@gmail.com\n"), draft);
   note("the draft has no subject", !!draft && draft.includes("Subject: (none)"), draft);
   note("the draft has the words as the body", !!draft && /\n\nhello\n\nReply yes/.test(draft), draft);
 

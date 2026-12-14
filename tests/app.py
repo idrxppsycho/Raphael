@@ -246,7 +246,7 @@ def main():
         msgs = SEEN["messages"]
         check("the model was called once for a normal message", msgs.count("hello from the test") == 1, str(msgs))
         check("a plain command did not call the model", "what can you do" not in msgs, str(msgs))
-        check("the instant email did not call the model", "send an email to example@gmail.com saying hello" not in msgs, str(msgs))
+        check("the instant email did not call the model", "send an email to example@gmail.com, saying hello" not in msgs, str(msgs))
         check("the model handles the other email words", "send an email now to example@gmail.com saying hello" in msgs, str(msgs))
         check("the slow turn reached the model", "slow hello" in msgs, str(msgs))
         check("a cancel did not call the model", "no" not in msgs, str(msgs))

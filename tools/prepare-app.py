@@ -78,7 +78,10 @@ What it changes:
  31. Email: "saying hello" is the text only. The subject stays empty, even
      when the model fills both with the same words.
  32. Crunchyroll check: the episode count runs six shows at a time with a
-     timeout on every request, so the check answers sooner.
+     timeout on every request, so the check answers sooner. The check no longer
+     opens a page by itself: Settings, Apps, Crunchyroll has Open login page.
+ 33. Email: a comma after the address is dropped, so "name@x.com, saying hello"
+     sends to name@x.com.
  28. This device: Settings, General starts with the operating system and
      browser, a microphone test, an allow-notifications button and a copy
      button for a short report. A new browser profile gets one quiet chat
@@ -102,8 +105,6 @@ import sys
 # The settings panel gets a little more polish. Added in one block, so the
 # app's own CSS is not touched.
 STYLE = """
-/* ---- full screen: the top bar stays, so Settings and New chat are always there ---- */
-body.fs #bar{position:static;transform:none;background:none;z-index:2}
 /* ---- settings: a cleaner panel ---- */
 #drawer{width:396px;padding:20px 22px;gap:15px;background:linear-gradient(180deg,rgba(7,20,22,.94),rgba(4,11,12,.96));box-shadow:-30px 0 80px #000b}
 .drawer-head{padding-bottom:12px;border-bottom:1px solid #ffffff12}
@@ -1155,6 +1156,48 @@ async function crRun(wsUrl, wantProfile, wantRails) {"""),
     ("cr count exposed", True,
      r"""window.__cr = { refresh: crRefresh, check: crunchyCheck, native, pending: () => crPending, take: (text) => { const n = crPending; crPending = null; return n ? crPick(text, n) : null; } };""",
      r"""window.__cr = { refresh: crRefresh, check: crunchyCheck, count: crCountShows, native, pending: () => crPending, take: (text) => { const n = crPending; crPending = null; return n ? crPick(text, n) : null; } };"""),
+    # The base style hid the bar in full screen; the new style overrode it. One
+    # owner is enough, so the old rules go.
+    ("fullscreen css", True,
+     r"""body.fs #bar{position:fixed;left:0;right:0;top:0;z-index:4;background:linear-gradient(180deg,rgba(3,7,13,.95),rgba(3,7,13,.78));transform:translateY(-102%);transition:transform .22s ease}
+body.fs #bar.show{transform:none}""",
+     r"""/* In full screen the top bar stays in place, so Settings and New chat are always there. */"""),
+    # "example@gmail.com, saying hello" kept the comma in the address.
+    ("email to strip", True,
+     r"""    to = String(to || '').trim(); subject = String(subject || '').trim(); body = String(body || '').trim();""",
+     r"""    to = String(to || '').trim().replace(/^[,;:]+|[,;:]+$/g, ''); subject = String(subject || '').trim(); body = String(body || '').trim();   // a comma after the address is not part of it"""),
+    # The check used to open a Crunchyroll page by itself. Now it points to a
+    # button in Settings, so no page appears unless the user asks for it.
+    ("cr signin helper", True,
+     r"""const openCrSettings = () => { openSettings(true); const t = document.querySelector('#tabs button[data-tab="apps"]'); if (t) t.click(); };""",
+     r"""const openCrSettings = () => { openSettings(true); const t = document.querySelector('#tabs button[data-tab="apps"]'); if (t) t.click(); };
+const crSignInFirst = (why) => { openCrSettings(); return bad(why + ' Open Settings, Apps, Crunchyroll, press Open login page, and sign in there once. Then ask me again.'); };"""),
+    ("cr login button", True,
+     r"""    <div class="drawer-actions"><button id="crSave">Save login</button><button id="crTest">Check watchlist</button><button id="crRec">What should I watch?</button><button id="crClear" class="ghost">Forget login</button></div>""",
+     r"""    <div class="drawer-actions"><button id="crSave">Save login</button><button id="crTest">Check watchlist</button><button id="crRec">What should I watch?</button></div>
+    <div class="drawer-actions"><button id="crLogin" class="ghost">Open login page</button><button id="crClear" class="ghost">Forget login</button></div>"""),
+    ("cr login js", True,
+     r"""$('crTest').onclick = async () => { $('crStatus').textContent = 'Checking your watchlist… (usually well under a minute)'; const r = await crunchyCheck(); $('crStatus').textContent = r.text; };""",
+     r"""$('crTest').onclick = async () => { $('crStatus').textContent = 'Checking your watchlist… (usually well under a minute)'; const r = await crunchyCheck(); $('crStatus').textContent = r.text; };
+$('crLogin').onclick = async () => {
+  $('crStatus').textContent = 'Opening the Crunchyroll login page...';
+  const r = await native('cr_visible', { url: crBase() + '/login' });
+  $('crStatus').textContent = r.ok ? 'Sign in with your saved password, close that window, then press Check watchlist.' : (r.text || 'Could not open the login page.');
+};"""),
+    ("cr no window 1", True,
+     r"""  if (r.error === 'stuck') { await native('cr_visible', { url: crBase() + '/login' }); return bad("Signing in to Crunchyroll didn't go through in the background (it may be blocking automated sign-ins), so I opened a window. Sign in there once, close it, then ask me again."); }
+  if (r.error === 'otp') { await native('cr_visible', { url: crBase() + '/login' }); return bad("Crunchyroll asked for a one-time email code. I never use that code. I sign in with the saved password only. I opened a window: sign in with the password there once, close it, then ask me again."); }
+  if (r.error === 'challenge') { await native('cr_visible', { url: crBase() + '/login' }); return bad("Crunchyroll showed a security check that can't be passed in the background, so I opened a window. Sign in there once, close it, then ask me again."); }""",
+     r"""  if (r.error === 'stuck') return crSignInFirst("Signing in to Crunchyroll didn't go through in the background.");
+  if (r.error === 'otp') return crSignInFirst('Crunchyroll asked for a one-time email code. I never use that code; I sign in with the saved password only.');
+  if (r.error === 'challenge') return crSignInFirst('Crunchyroll showed a security check that cannot be passed in the background.');"""),
+    ("cr no window 2", True,
+     r"""  if (r.error === 'stuck') { await native('cr_visible', { url: crBase() + '/login' }); return bad("Signing in didn't go through, so I opened a window. Sign in there once, close it, then ask me again."); }
+  if (r.error === 'otp') { await native('cr_visible', { url: crBase() + '/login' }); return bad("Crunchyroll asked for a one-time email code. I never use that code. I sign in with the saved password only. I opened a window: sign in with the password there once, close it, then ask me again."); }
+  if (r.error === 'challenge') { await native('cr_visible', { url: crBase() + '/login' }); return bad('Crunchyroll showed a security check. I opened a window: sign in there once, close it, then ask me again.'); }""",
+     r"""  if (r.error === 'stuck') return crSignInFirst("Signing in didn't go through.");
+  if (r.error === 'otp') return crSignInFirst('Crunchyroll asked for a one-time email code. I never use that code; I sign in with the saved password only.');
+  if (r.error === 'challenge') return crSignInFirst('Crunchyroll showed a security check.');"""),
 )
 
 # The app settings line. It is the only line with the brain, the model and the

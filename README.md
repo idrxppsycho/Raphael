@@ -299,6 +299,8 @@ It makes these changes:
 | Keeps the top bar in full screen | Settings, New chat and the tabs used to slide away in full screen and come back only near the top edge. They now stay in place. |
 | Makes New chat work while Raphael thinks | The button did nothing during a reply. It now starts a new chat at once. A failed reply also releases the chat instead of locking it. |
 | Stops the email subject repeating the text | "email example@gmail.com saying hello" gave a subject and a body of "hello". The subject now stays empty when you say "saying ...", even if the AI fills both with the same words. |
+| Keeps the email address clean | A comma after the address, as in "email example@gmail.com, saying hello", used to become part of the address. The comma is now dropped. |
+| Stops the check opening a page | The Crunchyroll check no longer opens a browser window by itself when the site asks for a code or a security check. Settings, Apps, Crunchyroll has an **Open login page** button, so the window opens only when you press it. |
 | Speeds up the Crunchyroll check | The episode count ran one show after another. It now runs six at a time, and no request can hang. |
 | Updates the starter buttons | Nine buttons, each the exact words a real command needs. |
 | Puts the cursor in the chat box on first run | You can type at once. |
@@ -729,14 +731,16 @@ store reviews. Nothing in this folder does it yet.
   titles, left out the title already on the watchlist, and removed a duplicate.
 - The nine starter buttons show the new words, and the Crunchyroll panel has
   "Check watchlist" and "What should I watch?".
-- In headless Chrome, the top bar stayed in place with the full-screen style on.
+- The full-screen button was pressed in headless Chrome: the page entered full
+  screen, the top bar stayed at the top, and leaving full screen worked. Settings
+  showed the new **Open login page** button.
 - "New chat" was pressed while a slow reply was still coming: the page reloaded,
   the chat was empty, and the next message answered. A failed reply also left
   the chat usable.
-- "send an email to example@gmail.com saying hello" made the draft without the
-  AI, with `Subject: (none)` and `hello` as the body. A phrase the app leaves to
-  the AI made the same draft, even when the model set both subject and body to
-  "hello". "no" cancelled it and nothing was sent.
+- "send an email to example@gmail.com, saying hello" made the draft without the
+  AI, with `To: example@gmail.com`, `Subject: (none)` and `hello` as the body. A
+  phrase the app leaves to the AI made the same draft, even when the model set
+  both subject and body to "hello". "no" cancelled it and nothing was sent.
 - The Crunchyroll count was run on 13 made-up shows: 12 with seasons, one
   without, and one broken answer. It found the unwatched episode, kept the other
   counts, and finished in about half a second. The old one-at-a-time loop would
