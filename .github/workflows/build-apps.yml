@@ -68,6 +68,11 @@ jobs:
     permissions:
       contents: write
     steps:
+      - name: Say that these files are unsigned
+        # GitHub cannot sign without your certificates as secrets. Say so on the
+        # run page, so nobody shares a build that other Macs will refuse.
+        run: echo "::warning::These builds are not signed. macOS 15 refuses them on other Macs and Windows shows an unknown publisher. Sign on a Mac and a Windows PC before you share them."
+
       - uses: actions/download-artifact@v4
         with:
           path: artifacts

@@ -429,14 +429,16 @@ program shows "unknown publisher". Signing needs paid accounts:
      --identity "Developer ID Application: Your Name (ABCDE12345)" \
      --notary-profile raphael-notary
    ```
-   The script signs the app, signs the disk image, sends the image to Apple,
+   The script has PyInstaller sign every file inside the app, adds the usage
+   strings, re-signs the app, signs the disk image, sends the image to Apple,
    waits, and staples the answer on. It stops with a clear message if a step
    fails.
 9. Check the result:
    ```
-   spctl -a -vvv -t install dist/Raphael.dmg
+   spctl -a -t open --context context:primary-signature -v dist/Raphael.dmg
+   spctl -a -vvv -t exec dist/Raphael.app
    ```
-   It must say `accepted` and `source=Notarized Developer ID`.
+   The disk image must say `accepted` and `source=Notarized Developer ID`.
 
 The entitlements file says what the app may do: microphone, AppleScript and
 the two keys PyInstaller needs. Keep it short; every key is a hole.
@@ -444,12 +446,19 @@ the two keys PyInstaller needs. Keep it short; every key is a hole.
 ### Windows, once
 
 1. Buy a code-signing certificate (OV is cheaper, EV is stricter and needs a
-   hardware token or cloud signing), or use Azure Trusted Signing. You get a
-   `.pfx` file and a password.
-2. Build and sign:
+   hardware token or cloud signing), or use Azure Trusted Signing. Most sellers
+   give you a `.pfx` file and a password. Some install the certificate into
+   Windows instead; then you sign with its thumbprint, not a file.
+2. Build and sign with the file:
    ```
    powershell -ExecutionPolicy Bypass -File .\packaging\build-windows.ps1 -Version 1.1.0 -CertPath C:\keys\raphael.pfx -CertPass "the password"
    ```
+   Or with a certificate already in Windows:
+   ```
+   powershell -ExecutionPolicy Bypass -File .\packaging\build-windows.ps1 -Version 1.1.0 -CertThumbprint ABCD1234...
+   ```
+   Azure Trusted Signing uses its own signing tool, so sign the built `dist\Raphael.exe`
+   with that tool after the build.
 3. Check it:
    ```
    signtool verify /pa dist\Raphael.exe
@@ -459,6 +468,18 @@ the two keys PyInstaller needs. Keep it short; every key is a hole.
 Never commit the `.pfx` file or the password. The build script reads the
 password from the command line, so use a private computer, or sign on a
 machine that holds the certificate.
+
+### Release checklist
+
+Do these in order, every time:
+
+1. Pick the new number, for example `1.1.0`.
+2. Build and sign on a Mac, with `--version 1.1.0 --identity ... --notary-profile ...`.
+3. Build and sign on Windows, with `-Version 1.1.0 -CertPath ...`.
+4. Check both: `spctl` on the Mac, `signtool verify` on Windows.
+5. Attach `Raphael.dmg` and `Raphael.exe` to a GitHub release.
+6. Set `"version"` to `"1.1.0"` in `host/latest.json`, then deploy the server
+   yourself, when you decide the release is ready. Nothing does this for you.
 
 ### Without your own computers
 
