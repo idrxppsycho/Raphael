@@ -10,6 +10,10 @@
 #   -CertPath <file>  sign the exe with this .pfx certificate
 #   -CertPass <text>  the password of the .pfx
 #   -CertThumbprint <hex>  sign with a certificate already in Windows, no .pfx
+#   -NoInstaller     make only Raphael.exe, without the setup program
+#   -Iscc <file>     path to iscc.exe (Inno Setup), if it is not found alone
+#
+# The setup program needs Inno Setup 6: winget install JRSoftware.InnoSetup
 #
 # Without -CertPath the build still works, but Windows shows a warning.
 # Needs internet once, to install the ps2exe module. -ModelUrl also needs
@@ -22,7 +26,9 @@ param(
     [string]$ModelUrl = "",
     [string]$CertPath = "",
     [string]$CertPass = "",
-    [string]$CertThumbprint = ""
+    [string]$CertThumbprint = "",
+    [string]$Iscc = "",
+    [switch]$NoInstaller
 )
 
 $ErrorActionPreference = "Stop"
@@ -154,4 +160,68 @@ if ($signed) {
     Write-Host "Not signed. Windows warns about an unknown publisher: More info -> Run anyway."
     Write-Host "To sign it, add: -CertPath C:\path\cert.pfx -CertPass <password>"
     Write-Host "or: -CertThumbprint <thumbprint of a certificate installed in Windows>"
+}
+
+# One setup file for a friend: Start Menu entry, desktop icon, and Uninstall in
+# Apps and features. It needs Inno Setup 6, a free program for building installers.
+if (-not $NoInstaller) {
+    if (-not $Iscc) {
+        $found = Get-Command iscc.exe -ErrorAction SilentlyContinue
+        if ($found) { $Iscc = $found.Source }
+    }
+    if (-not $Iscc) {
+        foreach ($p in @(
+            (Join-Path ${env:ProgramFiles(x86)} "Inno Setup 6\ISCC.exe"),
+            (Join-Path $env:ProgramFiles "Inno Setup 6\ISCC.exe"),
+            (Join-Path $env:LOCALAPPDATA "Programs\Inno Setup 6\ISCC.exe"))) {
+            if ($p -and (Test-Path $p)) { $Iscc = $p; break }
+        }
+    }
+    if (-not $Iscc) {
+        Write-Warning "Inno Setup 6 was not found, so no setup file was made."
+        Write-Warning "Install it once, then build again:"
+        Write-Warning "  winget install JRSoftware.InnoSetup"
+    } else {
+        Write-Host "Making the setup file ..."
+        $work = Join-Path ([System.IO.Path]::GetTempPath()) ("raphael-iss-" + [guid]::NewGuid().ToString("N"))
+        New-Item -ItemType Directory -Force -Path $work | Out-Null
+        try {
+            $script = Join-Path $PSScriptRoot "windows-installer.iss"
+            if (-not (Test-Path $script)) { throw "windows-installer.iss is missing from packaging\" }
+            $text = Get-Content -Raw $script
+            $text = $text.Replace('#define AppVersion "1.0.0"', "#define AppVersion `"$Version`"")
+            $text = $text.Replace('#define SourceExe "Raphael.exe"', "#define SourceExe `"$exe`"")
+            $outDir = (Resolve-Path $Out).Path
+            $text = $text.Replace("OutputDir=.", "OutputDir=$outDir")
+            $icon = Join-Path (Split-Path $Source) "Raphael.ico"
+            if (Test-Path $icon) {
+                $text = $text.Replace('#define SourceIcon "Raphael.ico"', "#define SourceIcon `"$icon`"")
+            }
+            $filled = Join-Path $work "installer.iss"
+            Set-Content -Path $filled -Value $text -Encoding UTF8
+            & $Iscc "/Q" $filled
+            if ($LASTEXITCODE -ne 0) {
+                Write-Warning "The setup file was not made. Read the Inno Setup lines above."
+            } else {
+                $setup = Join-Path $Out "RaphaelSetup.exe"
+                if (Test-Path $setup) {
+                    # Sign the setup file too, so Windows trusts the program that installs.
+                    if ($CertPath -or $CertThumbprint) {
+                        $signArgs = @("sign", "/fd", "SHA256", "/td", "SHA256", "/tr", "http://timestamp.digicert.com")
+                        if ($CertThumbprint) { $signArgs += @("/sha1", $CertThumbprint) }
+                        else { $signArgs += @("/f", $CertPath); if ($CertPass) { $signArgs += @("/p", $CertPass) } }
+                        $signArgs += $setup
+                        & $signtool @signArgs
+                    }
+                    $s = [math]::Round((Get-Item $setup).Length / 1MB, 1)
+                    Write-Host "Done: $setup ($s MB)"
+                    Write-Host "Send this one file. It installs Raphael, adds the Start Menu entry, and can be removed in Apps and features."
+                } else {
+                    Write-Warning "Inno Setup ran but made no RaphaelSetup.exe."
+                }
+            }
+        } finally {
+            Remove-Item -Recurse -Force $work -ErrorAction SilentlyContinue
+        }
+    }
 }
