@@ -95,6 +95,17 @@ What it changes:
      line that points to it.
 
 
+ 37. Icons: every emoji and symbol in the app is a custom-made PNG from
+     assets/icons, drawn by tools/make-icons.py. Line icons take the theme
+     color; the habit and mood pictures are full color.
+ 38. Chat recovery: on startup Raphael asks whether to recover the last
+     conversation or start fresh. Recover restores the messages and the chat
+     history; Start fresh clears them. It no longer keeps a chat silently.
+ 39. Theme at startup: the look is saved beside the other browser data and
+     applied before the first paint, so a new chat or reload never flashes
+     the default theme.
+
+
 The email, calendar and news services are Python, so only the Mac file gets
 them. The Windows file gets their buttons, and says they work on Mac only.
 
@@ -105,6 +116,7 @@ file is a different version, and I need to see it.
 """
 
 import argparse
+import base64
 import pathlib
 import re
 import sys
@@ -1311,7 +1323,7 @@ UPGRADE_CSS += r'''
 .notes-stack span:nth-child(1){transform:translate(8px,8px) rotate(4deg);opacity:.45}
 .notes-stack span:nth-child(2){transform:translate(4px,4px) rotate(2deg);opacity:.7}
   .notes-stack span:nth-child(3){background:linear-gradient(160deg,color-mix(in srgb,var(--a) 18%,var(--glass)),var(--glass))}
-  .notes-stack span:nth-child(3)::after{content:"✎";position:absolute;inset:0;display:flex;align-items:center;justify-content:center;font-size:24px;color:var(--a)}
+  .notes-stack span:nth-child(3)::after{content:"";position:absolute;inset:0}
 .hero-notes .hero-copy{flex:1;min-width:220px}
 .hero-notes .addrow{flex:1 1 100%;margin:14px 0 0}
 .note-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(240px,1fr));gap:12px}
@@ -1345,13 +1357,6 @@ UPGRADE_CSS += r'''
 .drawer-head .drawer-sub{display:block;margin-top:5px;font:400 9.5px/1.4 var(--disp);letter-spacing:.16em;text-transform:uppercase;color:var(--dim)}
 .tabs{display:flex;flex-wrap:wrap;gap:4px;padding:4px;border:1px solid color-mix(in srgb,var(--a) 16%,transparent);border-radius:16px;background:color-mix(in srgb,var(--glass) 55%,transparent)}
 .tabs button{flex:1 1 auto;border:0;border-radius:11px;background:none;color:var(--dim);padding:7px 8px;font-size:9.5px;letter-spacing:.1em;transition:.18s;display:inline-flex;align-items:center;justify-content:center;gap:4px}
-.tabs button::before{font-size:10px;opacity:.85}
-.tabs button[data-tab="general"]::before{content:"\25C8"}
-.tabs button[data-tab="voice"]::before{content:"\25C9"}
-.tabs button[data-tab="look"]::before{content:"\2726"}
-.tabs button[data-tab="apps"]::before{content:"\25A6"}
-.tabs button[data-tab="data"]::before{content:"\25EB"}
-.tabs button[data-tab="ai"]::before{content:"\2318"}
 .tabs button:hover{color:var(--text)}
 .tabs button.on{color:var(--on);background:linear-gradient(135deg,var(--a),var(--b));box-shadow:0 5px 14px color-mix(in srgb,var(--a) 26%,transparent);font-weight:600}
 #devTab{display:none}
@@ -2402,6 +2407,144 @@ function initUpgrade() {
   syncUpgradeSettings();
 }
 '''
+# ===== Custom PNG icons, chat recovery, and a theme ready before first paint =====
+
+THEME_BOOT = (
+    "<script>/* Apply the saved look before the first paint, so a reload or a new chat never flashes the default theme. */\n"
+    "try{var t=JSON.parse(localStorage.getItem('rph_theme')||'null');"
+    "if(!t){var st=JSON.parse(localStorage.getItem('rph_settings')||'null');t=st&&st.theme;}"
+    "if(/^[a-z][a-z0-9-]{0,29}$/.test(t||'')){document.documentElement.dataset.theme=t;window.__raphThemeAtBoot=t;}"
+    "else{window.__raphThemeAtBoot='midnight';}}catch(e){window.__raphThemeAtBoot='midnight';}\n</script>"
+)
+
+RECOVER_MARKUP = (
+    '<div id="recover" class="overlay" hidden>\n'
+    '  <div class="recover-card" role="dialog" aria-modal="true" aria-labelledby="recoverTitle">\n'
+    '    <div class="rc-orb" aria-hidden="true"></div>\n'
+    '    <h2 id="recoverTitle">Welcome back</h2>\n'
+    '    <p>Do you want to recover your last conversation?</p>\n'
+    '    <p class="rc-count" id="recoverCount"></p>\n'
+    '    <div class="rc-actions">\n'
+    '      <button type="button" class="primary" id="recoverYes">Recover conversation</button>\n'
+    '      <button type="button" class="ghost" id="recoverNo">Start fresh</button>\n'
+    '    </div>\n'
+    '    <span class="rc-note">Starting fresh clears the saved chat from this computer.</span>\n'
+    '  </div>\n'
+    '</div>\n'
+)
+
+RECOVER_CHAT_JS = r"""function saveChat() { try { localStorage.setItem('rph_chat', JSON.stringify(chatHist.slice(-40))); } catch (e) {} }
+function savedChat() {
+  try {
+    const h = JSON.parse(localStorage.getItem('rph_chat') || '[]');
+    return Array.isArray(h) ? h.slice(-40).filter((m) => m && (m.role === 'user' || m.role === 'assistant') && m.content) : [];
+  } catch (e) { return []; }
+}
+function restoreChat() {
+  const h = savedChat();
+  if (!h.length) return;
+  chatHist = chatHist.concat(h.map((m) => ({ role: m.role === 'user' ? 'user' : 'assistant', content: String(m.content) }))).slice(-40);
+  for (const m of h) addMsg(m.role === 'user' ? 'user' : 'bot', String(m.content));
+  renderQuickstart();
+}
+function recoverOpen() { const r = $('recover'); return !!(r && !r.hidden); }
+function offerRecover() {
+  const h = savedChat();
+  if (!h.length) { try { localStorage.removeItem('rph_chat'); } catch (e) {} return false; }
+  const box = $('recover'), cnt = $('recoverCount'), yes = $('recoverYes'), no = $('recoverNo');
+  if (!box) return false;
+  if (cnt) cnt.textContent = h.length + (h.length === 1 ? ' message is' : ' messages are') + ' saved from your last session.';
+  box.hidden = false;
+  const finish = (recover) => {
+    box.hidden = true;
+    if (recover) { restoreChat(); return; }
+    chatHist = [];
+    try { localStorage.removeItem('rph_chat'); } catch (e) {}
+    renderQuickstart();
+  };
+  box.onkeydown = (e) => {
+    if (e.key !== 'Tab') return;
+    const f = [yes, no].filter(Boolean);
+    if (!f.length) return;
+    e.preventDefault();
+    const i = f.indexOf(document.activeElement);
+    const next = f[(i + (e.shiftKey ? -1 : 1) + f.length) % f.length];
+    try { next.focus(); } catch (err) {}
+  };
+  if (yes) yes.onclick = () => finish(true);
+  if (no) no.onclick = () => finish(false);
+  setTimeout(() => { try { yes && yes.focus(); } catch (e) {} }, 40);
+  return true;
+}"""
+
+ASSET_START = "/* __RAPHAEL_ASSET_CSS_START__ */"
+ASSET_END = "/* __RAPHAEL_ASSET_CSS_END__ */"
+ASSET_CSS = r"""
+/* ===== Custom PNG icon pack (drawn by tools/make-icons.py) ===== */
+:root{__ICON_VARS__}
+.ic{display:inline-block;width:1em;height:1em;flex:none;vertical-align:-.14em;background-position:center;background-repeat:no-repeat;background-size:contain}
+.ic.mask{background-color:currentColor;-webkit-mask-image:var(--ic);-webkit-mask-position:center;-webkit-mask-repeat:no-repeat;-webkit-mask-size:contain;mask-image:var(--ic);mask-position:center;mask-repeat:no-repeat;mask-size:contain}
+.ic.art{background-image:var(--ic)}
+__ICON_CLASSES__
+.icon,.mic,.send,.lockx,.mini-icon{display:inline-flex;align-items:center;justify-content:center}
+.icon .ic{font-size:18px}
+#closeSettings .ic{font-size:16px}
+.mic .ic{font-size:19px}
+.send .ic{font-size:18px}
+.lockx .ic{font-size:13px}
+.timer .ic{font-size:14px}
+.timer button{padding:3px 4px;display:inline-flex;align-items:center;justify-content:center}
+.timer button .ic{font-size:11px;opacity:.85}
+.item button .ic{font-size:11px;opacity:.85}
+.habit-icon .ic{font-size:26px}
+.habit-check .ic{font-size:15px}
+.hday .ic{font-size:12px;vertical-align:-.2em}
+.today-habit em{display:inline-flex;align-items:center;flex:none}
+.today-habit em .ic{font-size:20px}
+.today-habit i{display:inline-flex;align-items:center}
+.today-habit i .ic{font-size:15px}
+.mood-row button .ic{font-size:27px;letter-spacing:0;text-transform:none}
+.je-mood{display:inline-flex;align-items:center;gap:5px}
+.je-mood .ic{font-size:15px;letter-spacing:0}
+.mini-icon .ic{font-size:14px}
+.note-card .mini-icon[data-act="color"]{color:var(--nc,var(--a))}
+.qa .ic{font-size:16px}
+.palette-icon{display:inline-flex;align-items:center}
+.palette-icon .ic{font-size:18px}
+.palette-item .pi-icon .ic{font-size:14px}
+.palette-item .pi-icon .ic.art{font-size:19px}
+.palette-item .pi-icon:has(.ic.art){border-color:transparent;background:none}
+.tab-intro .ti-icon .ic{font-size:17px}
+.diag-line>span:first-child{display:inline-flex;align-items:center}
+.diag-line .ic{font-size:12px}
+.notes-stack span:nth-child(3)::after{content:"";background-color:var(--a);-webkit-mask-image:var(--ic-pencil);-webkit-mask-position:center;-webkit-mask-repeat:no-repeat;-webkit-mask-size:26px 26px;mask-image:var(--ic-pencil);mask-position:center;mask-repeat:no-repeat;mask-size:26px 26px}
+.tabs button::before{content:"";width:11px;height:11px;display:inline-block;flex:none;background-color:currentColor;-webkit-mask-image:var(--tab-ic);-webkit-mask-position:center;-webkit-mask-repeat:no-repeat;-webkit-mask-size:contain;mask-image:var(--tab-ic);mask-position:center;mask-repeat:no-repeat;mask-size:contain;opacity:.9}
+.tabs button[data-tab]::before{content:""}
+.tabs button[data-tab="general"]{--tab-ic:var(--ic-sliders)}
+.tabs button[data-tab="voice"]{--tab-ic:var(--ic-voice)}
+.tabs button[data-tab="look"]{--tab-ic:var(--ic-look)}
+.tabs button[data-tab="apps"]{--tab-ic:var(--ic-apps)}
+.tabs button[data-tab="data"]{--tab-ic:var(--ic-data)}
+.tabs button[data-tab="ai"]{--tab-ic:var(--ic-advanced)}
+/* ===== Recover last conversation prompt ===== */
+#recover.overlay{align-items:center;padding:24px;z-index:150}
+.recover-card{width:min(440px,100%);border:1px solid var(--line);border-radius:24px;background:linear-gradient(180deg,color-mix(in srgb,var(--glass) 96%,#000 2%),var(--glass));box-shadow:0 30px 90px rgba(0,0,0,.5);padding:26px 24px 22px;display:flex;flex-direction:column;align-items:center;gap:10px;text-align:center;animation:recIn .22s ease}
+@keyframes recIn{from{opacity:0;transform:translateY(10px) scale(.98)}}
+.recover-card .rc-orb{width:44px;height:44px;border-radius:50%;background:radial-gradient(circle at 35% 30%,#fff6d6,var(--a) 55%,var(--b));box-shadow:0 0 26px color-mix(in srgb,var(--a) 55%,transparent);margin-bottom:2px}
+.recover-card h2{margin:0;font:600 15px var(--disp);letter-spacing:.18em;text-transform:uppercase;color:var(--a)}
+.recover-card p{margin:0;color:var(--dim);font-size:13px;line-height:1.6;max-width:330px}
+.recover-card .rc-count{color:var(--text);font-size:12.5px}
+.recover-card .rc-actions{display:flex;flex-direction:column;gap:8px;width:100%;margin-top:8px}
+.recover-card .rc-actions button{border-radius:12px;padding:11px 14px;cursor:pointer;font-family:inherit;font-size:13.5px;font-weight:600;letter-spacing:.02em;border:1px solid var(--line);transition:.16s}
+.recover-card .rc-actions .primary{border:0;background:linear-gradient(135deg,var(--a),var(--b));color:var(--on);box-shadow:0 8px 22px color-mix(in srgb,var(--a) 30%,transparent)}
+.recover-card .rc-actions .primary:hover{filter:brightness(1.07)}
+.recover-card .rc-actions .ghost{background:none;color:var(--dim)}
+.recover-card .rc-actions .ghost:hover{color:var(--text);border-color:var(--a)}
+.recover-card .rc-note{font-size:11px;color:var(--dim);opacity:.8}
+html[data-theme=daylight] .recover-card{background:linear-gradient(180deg,rgba(255,253,249,.99),rgba(246,239,229,.99));border-color:rgba(125,92,58,.2);box-shadow:0 24px 70px rgba(70,55,35,.24)}
+html[data-theme=daylight] .recover-card .rc-orb{box-shadow:0 0 20px rgba(143,76,30,.3)}
+"""
+
 MAC_ONLY = {"urllib parse", "services"}
 CHANGES = (
     # The online app used to ask for "gemma2:2b" while the server ran another
@@ -3563,6 +3706,200 @@ const argsOk = (name, a) =>'''),
     ("dev lock hint 12", True,
      "<p class=\"hint\">This part is for whoever set up Raphael. Enter the password to open the advanced settings.</p>",
      "<p class=\"hint\">This part is for whoever set up Raphael. Password: raphdevtool. Enter it to open the advanced settings.</p>"),
+    # --- 37. Custom PNG icons in place of emoji ---
+    ("icons theme boot", True,
+     '<title>Raphael</title>\n<link rel="icon"',
+     '<title>Raphael</title>\n' + THEME_BOOT + '\n<link rel="icon"'),
+    ("icons clear", True,
+     '<button id="clearBtn" class="icon" title="New chat" aria-label="New chat">✦</button>',
+     '<button id="clearBtn" class="icon" title="New chat" aria-label="New chat"><span class="ic mask ic-newchat" aria-hidden="true"></span></button>'),
+    ("icons settings btn", True,
+     '<button id="settingsBtn" class="icon" title="Settings (Ctrl/Cmd + ,)" aria-label="Settings">⚙</button>',
+     '<button id="settingsBtn" class="icon" title="Settings (Ctrl/Cmd + ,)" aria-label="Settings"><span class="ic mask ic-settings" aria-hidden="true"></span></button>'),
+    ("icons mic send", True,
+     '    <button id="micBtn" type="button" class="mic" title="Talk to Raphael" aria-label="Talk">🎙</button>\n'
+     '    <textarea id="input" rows="1" placeholder="Type a command or ask anything"></textarea>\n'
+     '    <button id="sendBtn" class="send" type="submit" aria-label="Send">➤</button>',
+     '    <button id="micBtn" type="button" class="mic" title="Talk to Raphael" aria-label="Talk"><span class="ic mask ic-mic" aria-hidden="true"></span></button>\n'
+     '    <textarea id="input" rows="1" placeholder="Type a command or ask anything"></textarea>\n'
+     '    <button id="sendBtn" class="send" type="submit" aria-label="Send"><span class="ic mask ic-send" aria-hidden="true"></span></button>'),
+    ("icons close settings", True,
+     '<div class="drawer-head"><h2>Settings</h2><button id="closeSettings" class="icon" aria-label="Close">✕</button></div>',
+     '<div class="drawer-head"><h2>Settings</h2><button id="closeSettings" class="icon" aria-label="Close"><span class="ic mask ic-close" aria-hidden="true"></span></button></div>'),
+    ("icons dev close", True,
+     '<button type="button" id="devClose" class="lockx" aria-label="Close">✕</button>',
+     '<button type="button" id="devClose" class="lockx" aria-label="Close"><span class="ic mask ic-close" aria-hidden="true"></span></button>'),
+    ("icons moods markup", True,
+     '        <button type="button" data-mood="great">&#9786;<span>Great</span></button>\n'
+     '        <button type="button" data-mood="good" class="on">&#9788;<span>Good</span></button>\n'
+     '        <button type="button" data-mood="okay">&#9728;<span>Okay</span></button>\n'
+     '        <button type="button" data-mood="low">&#9730;<span>Low</span></button>\n'
+     '        <button type="button" data-mood="rough">&#9748;<span>Rough</span></button>',
+     '        <button type="button" data-mood="great"><span class="ic art ic-m-great" aria-hidden="true"></span><span>Great</span></button>\n'
+     '        <button type="button" data-mood="good" class="on"><span class="ic art ic-m-good" aria-hidden="true"></span><span>Good</span></button>\n'
+     '        <button type="button" data-mood="okay"><span class="ic art ic-m-okay" aria-hidden="true"></span><span>Okay</span></button>\n'
+     '        <button type="button" data-mood="low"><span class="ic art ic-m-low" aria-hidden="true"></span><span>Low</span></button>\n'
+     '        <button type="button" data-mood="rough"><span class="ic art ic-m-rough" aria-hidden="true"></span><span>Rough</span></button>'),
+    ("icons today actions", True,
+     '      <button class="qa" data-act="focus-start"><span>&#9719;</span>Start a 25 minute focus session</button>\n'
+     '      <button class="qa" data-act="goto" data-view="journal"><span>&#9998;</span>Write in your journal</button>\n'
+     '      <button class="qa" data-act="goto" data-view="notes"><span>&#9636;</span>Add a note</button>\n'
+     '      <button class="qa" data-act="goto" data-view="habits"><span>&#10022;</span>Check off a habit</button>\n'
+     '      <button class="qa" data-act="palette"><span>&#8984;</span>Search everything</button>\n'
+     '      <button class="qa" data-act="export"><span>&#8681;</span>Export as Markdown</button>',
+     '      <button class="qa" data-act="focus-start"><span class="ic mask ic-focus" aria-hidden="true"></span>Start a 25 minute focus session</button>\n'
+     '      <button class="qa" data-act="goto" data-view="journal"><span class="ic mask ic-journal" aria-hidden="true"></span>Write in your journal</button>\n'
+     '      <button class="qa" data-act="goto" data-view="notes"><span class="ic mask ic-notes" aria-hidden="true"></span>Add a note</button>\n'
+     '      <button class="qa" data-act="goto" data-view="habits"><span class="ic mask ic-habits" aria-hidden="true"></span>Check off a habit</button>\n'
+     '      <button class="qa" data-act="palette"><span class="ic mask ic-search" aria-hidden="true"></span>Search everything</button>\n'
+     '      <button class="qa" data-act="export"><span class="ic mask ic-export" aria-hidden="true"></span>Export as Markdown</button>'),
+    ("icons palette head foot", True,
+     '    <div class="palette-head"><span class="palette-icon">&#8984;</span><input id="paletteInput" placeholder="Search tabs, notes, memory, actions..." autocomplete="off" spellcheck="false"><kbd>Esc</kbd></div>\n'
+     '    <div class="palette-list" id="paletteList"></div>\n'
+     '    <div class="palette-foot"><span>&#8593;&#8595; move</span><span>&#8629; open</span><span>Ctrl K to open anywhere</span></div>',
+     '    <div class="palette-head"><span class="palette-icon"><span class="ic mask ic-search" aria-hidden="true"></span></span><input id="paletteInput" placeholder="Search tabs, notes, memory, actions..." autocomplete="off" spellcheck="false"><kbd>Esc</kbd></div>\n'
+     '    <div class="palette-list" id="paletteList"></div>\n'
+     '    <div class="palette-foot"><span>Up / Down to move</span><span>Enter to open</span><span>Ctrl K to open anywhere</span></div>'),
+    ("icons data", True,
+     r'''const MOODS = { great: { label: 'Great', emoji: '☺' }, good: { label: 'Good', emoji: '☼' }, okay: { label: 'Okay', emoji: '☀' }, low: { label: 'Low', emoji: '☂' }, rough: { label: 'Rough', emoji: '☔' } };
+const HABIT_EMOJIS = ['✦', '💧', '📖', '🏃', '🧘', '🥗', '😴', '✍️', '🎯', '🌿', '💪', '🎵'];''',
+     r'''/* Every emoji is now a custom PNG, drawn by tools/make-icons.py. */
+const MOODS = { great: { label: 'Great', icon: 'm-great' }, good: { label: 'Good', icon: 'm-good' }, okay: { label: 'Okay', icon: 'm-okay' }, low: { label: 'Low', icon: 'm-low' }, rough: { label: 'Rough', icon: 'm-rough' } };
+const HABIT_EMOJIS = ['h-sparkle', 'h-water', 'h-book', 'h-run', 'h-meditate', 'h-salad', 'h-sleep', 'h-write', 'h-target', 'h-leaf', 'h-strong', 'h-music'];
+const OLD_EMOJI_ICONS = { '✦': 'h-sparkle', '💧': 'h-water', '📖': 'h-book', '🏃': 'h-run', '🧘': 'h-meditate', '🥗': 'h-salad', '😴': 'h-sleep', '✍️': 'h-write', '✍': 'h-write', '🎯': 'h-target', '🌿': 'h-leaf', '💪': 'h-strong', '🎵': 'h-music' };
+function habitIcon(v) { v = String(v || '').trim(); return HABIT_EMOJIS.indexOf(v) >= 0 ? v : (OLD_EMOJI_ICONS[v] || 'h-sparkle'); }
+function iconHtml(name) { const n = String(name || 'newchat'), art = /^(h-|m-)/.test(n); return `<span class="ic ${art ? 'art' : 'mask'} ic-${n}" aria-hidden="true"></span>`; }'''),
+    ("icons fallback addData", True,
+     "emoji: p.emoji || '✦'", "emoji: p.emoji || 'h-sparkle'"),
+    ("icons fallback command", True,
+     "emoji: (window.__habitEmoji ? window.__habitEmoji() : '\\u2726')",
+     "emoji: (window.__habitEmoji ? window.__habitEmoji() : 'h-sparkle')"),
+    ("icons habits day js", True,
+     r'''<b>${hist[d.key] ? '✓' : d.num}</b>''',
+     r'''<b>${hist[d.key] ? iconHtml('check') : d.num}</b>'''),
+    ("icons habit card js", True,
+     r'''<span class="habit-icon">${escH(h.emoji || '✦')}</span>''',
+     r'''<span class="habit-icon">${iconHtml(habitIcon(h.emoji))}</span>'''),
+    ("icons habit check js", True,
+     r'''title="${on ? 'Uncheck' : 'Check off'}">${on ? '✓' : ''}</button>''',
+     r'''title="${on ? 'Uncheck' : 'Check off'}">${on ? iconHtml('check') : ''}</button>'''),
+    ("icons journal mood js", True,
+     r'''<span class="je-mood">${m.emoji} ${m.label}</span>''',
+     r'''<span class="je-mood">${iconHtml(m.icon)} ${m.label}</span>'''),
+    ("icons today habits js", True,
+     r'''<em>${escH(x.emoji || '✦')}</em>${escH(x.name)}<i>${on ? '✓' : ''}</i>''',
+     r'''<em>${iconHtml(habitIcon(x.emoji))}</em>${escH(x.name)}<i>${on ? iconHtml('check') : ''}</i>'''),
+    ("icons schedule done js", True,
+     r'''${e.done ? '↺' : '✓'}</button>''',
+     r'''${iconHtml(e.done ? 'undo' : 'check')}</button>'''),
+    ("icons notes tools js", True,
+     r'''${n.pinned ? '★' : '☆'}</button><button class="mini-icon" data-act="color" data-id="${escH(n.id)}" title="Change color">●</button>''',
+     r'''${iconHtml(n.pinned ? 'pin-on' : 'pin')}</button><button class="mini-icon" data-act="color" data-id="${escH(n.id)}" title="Change color">${iconHtml('dot')}</button>'''),
+    ("icons row remove js", True,
+     r'''<button data-k="${kind}" data-id="${id}" title="Remove">✕</button>''',
+     r'''<button data-k="${kind}" data-id="${id}" title="Remove">${iconHtml('close')}</button>'''),
+    ("icons timers js", True,
+     r'''<div class="timer"><span>⏱ ${t.label} · ${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}</span><button data-k="timers" data-id="${t.id}">✕</button></div>''',
+     r'''<div class="timer"><span>${iconHtml('timer')} ${t.label} · ${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}</span><button data-k="timers" data-id="${t.id}" title="Remove timer">${iconHtml('close')}</button></div>'''),
+    ("icons diag js", True,
+     r'''<span>${r.pass ? '✓' : '✗'}</span>''',
+     r'''<span>${iconHtml(r.pass ? 'check' : 'close')}</span>'''),
+    ("icons tab info", True,
+     r'''const TAB_INFO = {
+  general: { icon: '◈', title: 'General', blurb: 'Wake word, first tab, updates and the everyday switches.', cls: 'general' },
+  voice: { icon: '◉', title: 'Voice', blurb: 'How Raphael listens, speaks and asks you to repeat.', cls: 'voice' },
+  look: { icon: '✦', title: 'Look', blurb: 'Themes, motion and soft chimes. Make the app feel like yours.', cls: 'look' },
+  apps: { icon: '▦', title: 'Apps', blurb: 'Your own app names, Crunchyroll and Gmail.', cls: 'apps' },
+  data: { icon: '◫', title: 'Data', blurb: 'Export, back up and see what lives on this computer.', cls: 'data' },
+  ai: { icon: '⌘', title: 'Advanced', blurb: 'Server, model, tests and the developer lab.', cls: 'dev' },
+};''',
+     r'''const TAB_INFO = {
+  general: { icon: 'sliders', title: 'General', blurb: 'Wake word, first tab, updates and the everyday switches.', cls: 'general' },
+  voice: { icon: 'voice', title: 'Voice', blurb: 'How Raphael listens, speaks and asks you to repeat.', cls: 'voice' },
+  look: { icon: 'look', title: 'Look', blurb: 'Themes, motion and soft chimes. Make the app feel like yours.', cls: 'look' },
+  apps: { icon: 'apps', title: 'Apps', blurb: 'Your own app names, Crunchyroll and Gmail.', cls: 'apps' },
+  data: { icon: 'data', title: 'Data', blurb: 'Export, back up and see what lives on this computer.', cls: 'data' },
+  ai: { icon: 'advanced', title: 'Advanced', blurb: 'Server, model, tests and the developer lab.', cls: 'dev' },
+};'''),
+    ("icons tab intro js", True,
+     r'''<span class="ti-icon">${info.icon}</span>''',
+     r'''<span class="ti-icon">${iconHtml(info.icon)}</span>'''),
+    ("icons palette data", True,
+     r'''const TAB_LIST = [['chat', 'Chat', '◈'], ['today', 'Today', '☀'], ['focus', 'Focus', '◷'], ['habits', 'Habits', '✦'], ['journal', 'Journal', '✎'], ['schedule', 'Schedule', '▦'], ['notes', 'Notes', '▤'], ['memory', 'Memory', '◉']];
+const PALETTE_ACTIONS = [
+  { icon: '◷', label: 'Start a 25 minute focus session', run: () => { view('focus'); focusSetMode('focus'); focusStart(); } },
+  { icon: '✎', label: 'Write a journal entry', run: () => { view('journal'); setTimeout(() => { try { $('journalText').focus(); } catch (e) {} }, 80); } },
+  { icon: '＋', label: 'Add a habit', run: () => { view('habits'); setTimeout(() => { try { $('habitText').focus(); } catch (e) {} }, 80); } },
+  { icon: '▤', label: 'Add a note', run: () => { view('notes'); setTimeout(() => { try { $('noteText').focus(); } catch (e) {} }, 80); } },
+  { icon: '▦', label: 'Add an appointment', run: () => { view('schedule'); setTimeout(() => { try { $('schTitle').focus(); } catch (e) {} }, 80); } },
+  { icon: '⇩', label: 'Export everything as Markdown', run: () => exportMarkdown() },
+  { icon: '⌘', label: 'Keyboard shortcuts', run: () => openShortcuts(true) },
+  { icon: '⚙', label: 'Open settings', run: () => openSettings(true) },
+  { icon: '⟳', label: 'Check for updates', run: () => { openSettings(true); const b = $('updateBtn'); if (b) b.click(); } },
+];''',
+     r'''const TAB_LIST = [['chat', 'Chat', 'chat'], ['today', 'Today', 'today'], ['focus', 'Focus', 'focus'], ['habits', 'Habits', 'habits'], ['journal', 'Journal', 'journal'], ['schedule', 'Schedule', 'schedule'], ['notes', 'Notes', 'notes'], ['memory', 'Memory', 'memory']];
+const PALETTE_ACTIONS = [
+  { icon: 'focus', label: 'Start a 25 minute focus session', run: () => { view('focus'); focusSetMode('focus'); focusStart(); } },
+  { icon: 'journal', label: 'Write a journal entry', run: () => { view('journal'); setTimeout(() => { try { $('journalText').focus(); } catch (e) {} }, 80); } },
+  { icon: 'plus', label: 'Add a habit', run: () => { view('habits'); setTimeout(() => { try { $('habitText').focus(); } catch (e) {} }, 80); } },
+  { icon: 'notes', label: 'Add a note', run: () => { view('notes'); setTimeout(() => { try { $('noteText').focus(); } catch (e) {} }, 80); } },
+  { icon: 'schedule', label: 'Add an appointment', run: () => { view('schedule'); setTimeout(() => { try { $('schTitle').focus(); } catch (e) {} }, 80); } },
+  { icon: 'export', label: 'Export everything as Markdown', run: () => exportMarkdown() },
+  { icon: 'shortcuts', label: 'Keyboard shortcuts', run: () => openShortcuts(true) },
+  { icon: 'settings', label: 'Open settings', run: () => openSettings(true) },
+  { icon: 'refresh', label: 'Check for updates', run: () => { openSettings(true); const b = $('updateBtn'); if (b) b.click(); } },
+];'''),
+    ("icons palette note", True,
+     r'''out.push({ icon: '▤', label: String(n.text''', r'''out.push({ icon: 'notes', label: String(n.text'''),
+    ("icons palette memory", True,
+     r'''out.push({ icon: '◉', label: String(m.text''', r'''out.push({ icon: 'memory', label: String(m.text'''),
+    ("icons palette schedule", True,
+     r'''out.push({ icon: '▦', label: s.title''', r'''out.push({ icon: 'schedule', label: s.title'''),
+    ("icons palette journal", True,
+     r'''out.push({ icon: '✎', label: String(j.text''', r'''out.push({ icon: 'journal', label: String(j.text'''),
+    ("icons palette habit", True,
+     r'''out.push({ icon: h.emoji || '✦', label: h.name''', r'''out.push({ icon: habitIcon(h.emoji), label: h.name'''),
+    ("icons palette ask", True,
+     r'''if (q) out.push({ icon: '↵', label:''', r'''if (q) out.push({ icon: 'ask', label:'''),
+    ("icons palette render", True,
+     r'''<span class="pi-icon">${it.icon}</span>''', r'''<span class="pi-icon">${iconHtml(it.icon)}</span>'''),
+    # --- 38. Recover last conversation prompt ---
+    ("recover markup", True,
+     '<div id="toasts" aria-live="polite"></div>',
+     RECOVER_MARKUP + '<div id="toasts" aria-live="polite"></div>'),
+    ("recover chat js", True,
+     r'''function saveChat() { try { localStorage.setItem('rph_chat', JSON.stringify(chatHist.slice(-40))); } catch (e) {} }
+function restoreChat() {
+  try {
+    const h = JSON.parse(localStorage.getItem('rph_chat') || '[]');
+    if (!Array.isArray(h)) return;
+    for (const m of h.slice(-40)) if (m && (m.role === 'user' || m.role === 'assistant') && m.content) addMsg(m.role === 'user' ? 'user' : 'bot', String(m.content));
+  } catch (e) {}
+}''',
+     RECOVER_CHAT_JS),
+    ("recover boot js", True,
+     "  restoreChat(); renderQuickstart();",
+     "  if (!offerRecover()) renderQuickstart();"),
+    ("recover submit guard", True,
+     "  text = text.trim(); if (!text || busy) return;",
+     "  text = text.trim(); if (!text || busy || recoverOpen()) return;"),
+    ("recover keys guard", True,
+     "function upgradeKeys(e) {\n  const pal = $('palette'), sc = $('shortcuts'), ae = document.activeElement, tag = ae ? ae.tagName : '', type = ae ? ae.type : '';",
+     "function upgradeKeys(e) {\n  if (recoverOpen()) return;\n  const pal = $('palette'), sc = $('shortcuts'), ae = document.activeElement, tag = ae ? ae.tagName : '', type = ae ? ae.type : '';"),
+    # --- 39. Theme applied before the first paint ---
+    ("theme cache fill", True,
+     "  const th = curTheme();\n  document.documentElement.dataset.theme = th;",
+     "  const th = curTheme();\n  try { localStorage.setItem('rph_theme', JSON.stringify(th)); } catch (e) {}\n  document.documentElement.dataset.theme = th;"),
+    # --- 40. The recovery prompt keeps focus and blocks shortcuts ---
+    ("recover setup focus 1", True,
+     "if (st === 'chat') $('input').focus();",
+     "if (st === 'chat' && !recoverOpen()) $('input').focus();"),
+    ("recover setup focus 2", True,
+     "if (r.ok) { view('chat'); $('input').focus(); }",
+     "if (r.ok) { view('chat'); if (!recoverOpen()) $('input').focus(); }"),
+    ("recover shortcut guard", True,
+     "document.addEventListener('keydown', (e) => { if ((e.ctrlKey || e.metaKey) && e.key === ',') openSettings(true);",
+     "document.addEventListener('keydown', (e) => { if (recoverOpen()) return; if ((e.ctrlKey || e.metaKey) && e.key === ',') openSettings(true);"),
 )
 
 # The app settings line. It is the only line with the brain, the model and the
@@ -3584,6 +3921,37 @@ def read_text(path):
         return raw.decode("utf-8"), "utf-8"
     except UnicodeDecodeError:
         return raw.decode("latin-1"), "latin-1"
+
+
+def asset_css():
+    """Build the icon CSS block from the PNG files in assets/icons/."""
+    folder = pathlib.Path(__file__).resolve().parent.parent / "assets" / "icons"
+    files = sorted(folder.glob("*.png"))
+    if not files:
+        return ""
+    variables, classes = [], []
+    for path in files:
+        name = path.stem
+        b64 = base64.b64encode(path.read_bytes()).decode("ascii")
+        variables.append('--ic-%s:url("data:image/png;base64,%s")' % (name, b64))
+        classes.append(".ic-%s{--ic:var(--ic-%s)}" % (name, name))
+    return ASSET_CSS.replace("__ICON_VARS__", ";".join(variables)).replace("__ICON_CLASSES__", "\n".join(classes))
+
+
+def inject_asset_css(text):
+    """Put the fresh icon and prompt CSS at the end of the page style."""
+    css = asset_css()
+    if not css:
+        return text, "no icon files"
+    block = ASSET_START + "\n" + css.strip() + "\n" + ASSET_END
+    if ASSET_START in text and ASSET_END in text:
+        new = re.sub(r"/\* __RAPHAEL_ASSET_CSS_START__ \*/.*?/\* __RAPHAEL_ASSET_CSS_END__ \*/",
+                     lambda m: block, text, count=1, flags=re.S)
+        return new, ("already" if new == text else "changed")
+    i = text.find("</style>")
+    if i < 0:
+        return text, "no style tag"
+    return text[:i] + block + "\n" + text[i:], "changed"
 
 
 def main(argv):
@@ -3635,6 +4003,12 @@ def main(argv):
         # Later entries edit lines inside this block (the OTP line, the chip
         # filter), so the block text never matches again. Use its first line.
         if name == "help fn" and "async function crunchyRecommend" in text:
+            done.append((name, "already"))
+            continue
+        if name == "dev styles" and STYLE in text:
+            done.append((name, "already"))
+            continue
+        if name == "upgrade css" and UPGRADE_CSS in text:
             done.append((name, "already"))
             continue
         if eol != "\n":
@@ -3690,6 +4064,12 @@ def main(argv):
         for name, count in missing:
             print("  %-16s found %d time(s), expected 1" % (name, count))
         return 1
+
+    text, icon_state = inject_asset_css(text)
+    if icon_state not in ("changed", "already"):
+        print("ERROR: I cannot add the icon pack (%s). Run python3 tools/make-icons.py first." % icon_state)
+        return 1
+    done.append(("icon pack", icon_state))
 
     stem = src.stem[:-6] if src.stem.endswith("-ready") else src.stem
     out = src if args.in_place else src.with_name(stem + "-ready" + src.suffix)
