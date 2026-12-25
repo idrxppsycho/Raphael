@@ -1,8 +1,8 @@
 {
-  "version": "1.1.0",
-  "notes": "Eight themes, anime voice casts, chat history that stays after a restart, Gmail search and message reading, one-click updates, a daily briefing with your calendar, and a better Geometry Dash bot. Windows now has Gmail, calendar, news and the game bot too.",
+  "version": "1.1.1",
+  "notes": "Eight themes, anime voice casts, chat history that stays after a restart, Gmail search and message reading, one-click updates, a daily briefing with your calendar, and a better Geometry Dash bot. Windows now has Gmail, calendar, news and the game bot too. This fix makes voice matching work on Windows, keeps the update swap safe, and reads Gmail on Windows correctly.",
   "page": "https://github.com/idrxppsycho/Raphael/releases/latest",
-  "mac": "https://github.com/idrxppsycho/Raphael/releases/download/v1.1.0/Raphael.dmg",
-  "win": "https://github.com/idrxppsycho/Raphael/releases/download/v1.1.0/Raphael.exe",
-  "win_setup": "https://github.com/idrxppsycho/Raphael/releases/download/v1.1.0/RaphaelSetup.exe"
+  "mac": "https://github.com/idrxppsycho/Raphael/releases/latest/download/Raphael.dmg",
+  "win": "https://github.com/idrxppsycho/Raphael/releases/latest/download/Raphael.exe",
+  "win_setup": "https://github.com/idrxppsycho/Raphael/releases/latest/download/RaphaelSetup.exe"
 }
