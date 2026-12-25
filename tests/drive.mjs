@@ -229,6 +229,8 @@ try {
   const focusOff = await until("document.querySelector('#focusToggle').textContent === 'Resume'", 4000);
   note("the focus timer pauses", !!focusOff);
   await js("document.querySelector('#focusReset').click()");
+  const badFocus = await js("(() => { const r = window.__raphFocusStart(300); return { ok: r && r.ok, btn: document.querySelector('#focusToggle').textContent }; })()");
+  note("an impossible focus length is refused", badFocus && badFocus.ok === false && badFocus.btn === "Start focus", JSON.stringify(badFocus));
 
   // 17. The command palette opens from the keyboard and finds things.
   await send("Input.dispatchKeyEvent", { type: "keyDown", key: "k", code: "KeyK", modifiers: 2, windowsVirtualKeyCode: 75 });
@@ -248,17 +250,21 @@ try {
   note("Rafael is read as Raphael", vfix === "close Raphael", vfix);
   const vraf = await js("window.__voice.heard('close rafael', { confidence: 0.95, simulate: true })");
   note("close rafael is understood as closing Raphael", !!vraf && vraf.actions && vraf.actions[0] && vraf.actions[0].tool === "quit_self", JSON.stringify(vraf));
-  const vcl = await js("(() => { window.__voice.reset(); const r = window.__voice.heard('start a focus session', { confidence: 0.4, simulate: true }); const p = window.__voice.pending(); return { r: !!r, kind: p && p.kind, label: p && p.options && p.options[0] && p.options[0].label, asked: [...document.querySelectorAll('#log .bot .bubble')].map((b) => b.textContent).some((t) => t.includes('Did you mean')) }; })()");
+  const vtab = await js("window.__voice.heard('open the focus timer', { confidence: 0.95, simulate: true })");
+  note("open the focus timer opens the Focus tab", !!vtab && vtab.actions && vtab.actions[0] && vtab.actions[0].tool === "open_tab" && vtab.actions[0].args && vtab.actions[0].args.tab === "focus", JSON.stringify(vtab));
+  const vcl = await js("(() => { window.__voice.reset(); const r = window.__voice.heard('start a focus session', { confidence: 0.4 }); const p = window.__voice.pending(); return { r: !!r, kind: p && p.kind, label: p && p.options && p.options[0] && p.options[0].label, asked: [...document.querySelectorAll('#log .bot .bubble')].map((b) => b.textContent).some((t) => t.includes('Did you mean')) }; })()");
   note("unclear speech asks what was meant", vcl && vcl.kind === "choice" && /Start a focus session/.test(vcl.label || "") && vcl.asked, JSON.stringify(vcl));
   const vy = await js("(() => { const r = window.__voice.heard('yes', { confidence: 0.9, simulate: true }); return { left: window.__voice.pending(), r: r && r.fixed || '' }; })()");
   note("saying yes confirms the guess", vy && vy.left === null && /focus/.test(vy.r), JSON.stringify(vy));
-  const vrep = await js("(() => { window.__voice.reset(); window.__voice.heard('flurb wumbo', { confidence: 0.25, simulate: true }); const p = window.__voice.pending(); return { kind: p && p.kind, asked: [...document.querySelectorAll('#log .bot .bubble')].map((b) => b.textContent).some((t) => t.includes(\"didn't quite catch\")) }; })()");
+  const vrep = await js("(() => { window.__voice.reset(); window.__voice.heard('flurb wumbo', { confidence: 0.25 }); const p = window.__voice.pending(); return { kind: p && p.kind, asked: [...document.querySelectorAll('#log .bot .bubble')].map((b) => b.textContent).some((t) => t.includes(\"didn't quite catch\")) }; })()");
   note("muffled speech asks to repeat", vrep && vrep.kind === "repeat" && vrep.asked, JSON.stringify(vrep));
+  const vdry = await js("(() => { window.__voice.reset(); const n = document.querySelectorAll('#log .bot .bubble').length; const r = window.__voice.heard('flurb wumbo', { confidence: 0.25, simulate: true }); return { pending: window.__voice.pending(), grew: document.querySelectorAll('#log .bot .bubble').length - n, sim: !!(r && r.simulated) }; })()");
+  note("a dry run stays quiet", vdry && vdry.pending === null && vdry.grew === 0 && vdry.sim, JSON.stringify(vdry));
   await js("window.__voice.reset()");
 
   // 19. Reminders, snooze, export, chimes and the developer lab.
-  const rem = await js("(async () => { window.__raphLastReminder = { title: 'Stretch' }; const r = await window.__raphSnooze(5); const d = await window.raphael.getData(); return { ok: r && r.ok, snoozed: (d.schedule || []).some((e) => String(e.title).startsWith('Snoozed: Stretch')) }; })()");
-  note("a reminder can be snoozed", rem && rem.ok && rem.snoozed, JSON.stringify(rem));
+  const rem = await js("(async () => { window.__raphLastReminder = { title: 'Stretch' }; const r = await window.__raphSnooze(5); const d = await window.raphael.getData(); const r2 = await window.__raphSnooze(5); return { ok: r && r.ok, snoozed: (d.schedule || []).some((e) => String(e.title).startsWith('Snoozed: Stretch')), again: r2 && r2.ok }; })()");
+  note("a reminder can be snoozed once per reminder", rem && rem.ok && rem.snoozed && rem.again === false, JSON.stringify(rem));
   const exp = await js("(async () => { const r = await window.__raphExportMd({ noDownload: true }); return { ok: r.ok, name: r.name, md: r.markdown || '' }; })()");
   note("everything exports as Markdown", exp && exp.ok && /\.md$/.test(exp.name) && exp.md.includes('## Notes') && exp.md.includes('Buy oat milk') && exp.md.includes('## Journal') && exp.md.includes('A calm test day.'), JSON.stringify({ ok: exp && exp.ok, name: exp && exp.name, len: exp && exp.md && exp.md.length }));
   const chimeOk = await js("(() => { try { chime('focus', true); return true; } catch (e) { return String(e); } })()");
