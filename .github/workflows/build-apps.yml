@@ -93,7 +93,7 @@ jobs:
           ls -l artifacts/Raphael-Windows artifacts/Raphael-macOS
           gh release view "$TAG" >/dev/null 2>&1 || \
             gh release create "$TAG" --title "Raphael $TAG" \
-              --notes "Download Raphael for Windows or macOS. The AI runs online, so there is nothing else to install."
+              --notes "Download Raphael for Windows or macOS. Raphael runs online, so there is nothing else to install."
           files="artifacts/Raphael-Windows/Raphael.exe artifacts/Raphael-macOS/Raphael.dmg"
           if [ -f artifacts/Raphael-Windows/RaphaelSetup.exe ]; then
             files="$files artifacts/Raphael-Windows/RaphaelSetup.exe"

@@ -1,8 +1,8 @@
 {
-  "version": "1.1.1",
-  "notes": "Eight themes, anime voice casts, chat history that stays after a restart, Gmail search and message reading, one-click updates, a daily briefing with your calendar, and a better Geometry Dash bot. Windows now has Gmail, calendar, news and the game bot too. This fix makes voice matching work on Windows, keeps the update swap safe, and reads Gmail on Windows correctly.",
+  "version": "1.2.0",
+  "notes": "New tabs for Today, Focus, Habits and Journal, each with its own home. A sleeker Memory, Notes and Schedule. A softer Daylight theme and settings split into tabs with their own look. Natural voices that all say the same line, a command palette on Ctrl or Cmd and K, reminders you can snooze, Markdown export, gentle chimes, and a developer lab for testing. Unclear speech is read back or gently questioned, and names like Rafael are understood.",
   "page": "https://github.com/idrxppsycho/Raphael/releases/latest",
-  "mac": "https://github.com/idrxppsycho/Raphael/releases/latest/download/Raphael.dmg",
-  "win": "https://github.com/idrxppsycho/Raphael/releases/latest/download/Raphael.exe",
-  "win_setup": "https://github.com/idrxppsycho/Raphael/releases/latest/download/RaphaelSetup.exe"
+  "mac": "https://github.com/idrxppsycho/Raphael/releases/download/v1.2.0/Raphael.dmg",
+  "win": "https://github.com/idrxppsycho/Raphael/releases/download/v1.2.0/Raphael.exe",
+  "win_setup": "https://github.com/idrxppsycho/Raphael/releases/download/v1.2.0/RaphaelSetup.exe"
 }
