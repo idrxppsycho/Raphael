@@ -463,10 +463,11 @@ def _install_dmg(dmg, bundle):
     finally:
         sh(['hdiutil', 'detach', mnt, '-force'], 30); shutil.rmtree(mnt, ignore_errors=True)
         if old and os.path.isdir(old):
-            if not os.path.isdir(bundle) and os.path.isdir(old + '.new'):
-                try: os.rename(old + '.new', bundle)
+            if not os.path.isdir(bundle):
+                try: os.rename(old, bundle)
                 except OSError: pass
-            shutil.rmtree(old, ignore_errors=True)
+            if os.path.isdir(old): shutil.rmtree(old, ignore_errors=True)
+        if os.path.isdir(bundle): shutil.rmtree(bundle + '.new', ignore_errors=True)
 
 def t_update_install(a):
     url = str(a.get('url') or '').strip(); version = str(a.get('version') or '').strip()
@@ -722,6 +723,7 @@ if ($('updateBtn')) $('updateBtn').onclick = async () => {
     };
   }
   if (r.link) { const a = document.createElement('a'); a.href = r.link; a.target = '_blank'; a.rel = 'noopener'; a.textContent = ' Open the download page.'; upOut.append(a); }
+  if (r.notes) { const n = document.createElement('div'); n.textContent = r.notes; upOut.append(n); }
 };
 const gdSay = (r) => ((r && r.replies) || []).map((x) => x.text).join(' ') || '';
 if ($('gdPlayBtn')) $('gdPlayBtn').onclick = async () => { $('gdOut').textContent = 'Getting ready…'; const r = await api.send({ text: 'play geometry dash', history: [] }); $('gdOut').textContent = gdSay(r); };
@@ -843,7 +845,8 @@ VOICE_JS = r"""const CASTS = {
 };
 function castVoice() {
   const vs = speechSynthesis.getVoices(), c = CASTS[(S && S.voiceCast) || 'system'] || CASTS.system;
-  const pick = (name) => { const n = String(name).toLowerCase(); return vs.find((v) => v.name.toLowerCase() === n) || vs.find((v) => v.name.toLowerCase().startsWith(n + ' ') || v.name.toLowerCase().startsWith(n + '(')); };
+  const flat = (x) => ' ' + String(x).toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim() + ' ';
+  const pick = (name) => { const n = flat(name); return vs.find((v) => flat(v.name) === n) || vs.find((v) => flat(v.name).includes(n)); };
   for (const n of [S && S.voiceName].concat(c.voices || [])) { if (!n) continue; const v = pick(n); if (v) return v; }
   return vs.find((v) => v.default) || null;
 }
@@ -969,26 +972,42 @@ function Gm-Search($m, $q) {
 function Gm-Body($lines) {
   $join = [string]::Join("`n", [string[]]$lines)
   $cut = $join.IndexOf("`n`n")
-  if ($cut -lt 0) { return '' }
-  $raw = $join.Substring($cut + 2)
+  if ($cut -lt 0) { $head = $join; $raw = '' } else { $head = $join.Substring(0, $cut); $raw = $join.Substring($cut + 2) }
   $txt = ''
-  if ($raw -match '(?im)^Content-Transfer-Encoding:\s*base64') {
+  if ($head -match '(?im)^Content-Type:\s*multipart/') {
+    $b = [regex]::Match($head, 'boundary="?([^"\r\n;]+)')
+    if ($b.Success) {
+      $parts = $raw -split [regex]::Escape('--' + $b.Groups[1].Value.Trim())
+      foreach ($p in $parts) {
+        if ($p -match '(?im)^Content-Type:\s*text/plain') {
+          $pc = $p.IndexOf("`n`n")
+          if ($pc -ge 0) { $head = $p.Substring(0, $pc); $raw = $p.Substring($pc + 2) }
+          break
+        }
+      }
+    }
+  }
+  if ($head -match '(?im)^Content-Transfer-Encoding:\s*base64') {
     try {
-      $b64 = [regex]::Replace($raw, '(?s)^.*?\n\n', '')
-      $b64 = $b64 -replace '[^A-Za-z0-9+/=]', ''
+      $b64 = $raw -replace '[^A-Za-z0-9+/=]', ''
       $txt = [Text.Encoding]::UTF8.GetString([Convert]::FromBase64String($b64))
     } catch {}
-  }
-  if (-not $txt) { $txt = $raw }
+  } elseif ($head -match '(?im)^Content-Transfer-Encoding:\s*quoted-printable') {
+    $raw = [regex]::Replace($raw, '=\r?\n', '')
+    for ($i = 0; $i -lt $raw.Length; $i++) {
+      if ($raw[$i] -eq '=' -and $i + 2 -lt $raw.Length) {
+        try { $txt += [char][Convert]::ToInt32($raw.Substring($i + 1, 2), 16); $i += 2; continue } catch {}
+      }
+      $txt += $raw[$i]
+    }
+  } elseif ($raw) { $txt = $raw }
   $txt = [regex]::Replace($txt, '(?s)<(script|style)\b.*?</\1>', ' ')
   $txt = [regex]::Replace($txt, '<[^>]+>', ' ')
-  $txt = [regex]::Replace($txt, '=\r?\n', '')
-  $txt = [regex]::Replace($txt, '=[0-9A-Fa-f]{2}', ' ')
+    $txt = $txt.Replace('&nbsp;', ' ').Replace('&amp;', '&').Replace('&lt;', '<').Replace('&gt;', '>').Replace('&quot;', '"').Replace('&#39;', "'")
   $txt = [regex]::Replace($txt, '\s+', ' ').Trim()
   if ($txt.Length -gt 700) { $txt = $txt.Substring(0, 700) + '…' }
   return $txt
-}
-"""
+}"""
 
 WIN_CASES = r"""    'gmail_status' {
       $c = Gm-Cred
@@ -1995,7 +2014,7 @@ function speak(text) {
     return ok(parts.join(' '), true);'''),
     ("gd tune js", True,
      "  gd_tune: { desc: 'Make the Geometry Dash bot jump earlier or later', args: ['direction'], fn: ({ direction }) => nat('gd_tune', { direction: /earl|soon/i.test(direction) ? 'earlier' : 'later' }, true) },",
-     "  gd_tune: { desc: 'Tune the Geometry Dash bot: jump earlier, later, or more or less sensitive to obstacles', args: ['direction'], fn: ({ direction }) => { const d = String(direction || '').toLowerCase(); const v = /earl|soon/.test(d) ? 'earlier' : /sens/.test(d) ? 'sensitive' : /caref|less/.test(d) ? 'careful' : 'later'; return nat('gd_tune', { direction: v }, true); } },"),
+     "  gd_tune: { desc: 'Tune the Geometry Dash bot: jump earlier, later, or more or less sensitive to obstacles', args: ['direction'], fn: ({ direction }) => { const d = String(direction || '').toLowerCase(); const v = /earl|soon/.test(d) ? 'earlier' : /caref|less/.test(d) ? 'careful' : /sens/.test(d) ? 'sensitive' : 'later'; return nat('gd_tune', { direction: v }, true); } },"),
     ("gd status", False,
      r'''def t_gd_status(a):
     return R(True, '', {'running': subprocess.run(['pgrep', '-ix', 'Geometry Dash'], capture_output=True).returncode == 0})''',
