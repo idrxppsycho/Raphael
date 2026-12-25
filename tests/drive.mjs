@@ -107,8 +107,10 @@ try {
   const casts = await js("[...document.querySelectorAll('#voiceCast option')].map((o) => o.textContent)");
   note("the Voice tab offers anime casts", Array.isArray(casts) && casts.length >= 9 && casts.includes("Shonen Hero") && casts.includes("Tsundere Rival"), (casts || []).join(", "));
   await js("(() => { const c = document.querySelector('#voiceCast'); c.value = 'shonen'; c.dispatchEvent(new Event('change', { bubbles: true })); return true; })()");
-  const castHint = await until("(() => { const h = document.querySelector('#castHint'); return h && h.textContent.indexOf('All right') >= 0 ? h.textContent : ''; })()", 5000);
-  note("a voice cast shows its sample line", !!castHint, castHint || "no hint");
+  const castHint = await until("(() => { const h = document.querySelector('#castHint'); return h && h.textContent.indexOf(\"Hi, I'm Raphael. This is how I sound.\") >= 0 ? h.textContent : ''; })()", 5000);
+  note("a voice cast shows the default line", !!castHint, castHint || "no hint");
+  const sameLine = await js("(() => { const c = document.querySelectorAll('#voiceCast option').length; return c >= 10 && Object.values(CASTS).every((x) => x.sample === DEFAULT_VOICE_LINE); })()");
+  note("every voice cast says the same line", !!sameLine);
   await js("(() => { const c = document.querySelector('#voiceCast'); c.value = 'system'; c.dispatchEvent(new Event('change', { bubbles: true })); return true; })()");
 
   // 6. The update button reads /update.json and names the newer build.
@@ -184,6 +186,118 @@ try {
   note("the page reloads", !!back);
   const kept = await until("(() => { const b = [...document.querySelectorAll('#log .bot .bubble')].map((x) => x.textContent); return b.some((t) => t.includes('Here are a few things I can do')); })()", 10000);
   note("the chat comes back after a reload", !!kept);
+
+  // 14. The new tabs and their own home pages.
+  const tabs = await js("[...document.querySelectorAll('#nav button')].map((b) => b.textContent.trim())");
+  note("the app has eight tabs", Array.isArray(tabs) && tabs.length === 8 && tabs.includes("Today") && tabs.includes("Focus") && tabs.includes("Habits") && tabs.includes("Journal"), (tabs || []).join(", "));
+  const heroes = await js("(() => { const out = {}; for (const n of ['today','focus','habits','journal','schedule','notes','memory']) { const v = document.getElementById('v-' + n); out[n] = !!(v && v.querySelector('.hero')); } return out; })()");
+  note("every tab has its own home page", !!heroes && Object.values(heroes).every(Boolean), JSON.stringify(heroes));
+  await js("document.querySelector('#nav button[data-view=\"today\"]').click()");
+  const todayShown = await until("!document.getElementById('v-today').hidden && /Good (morning|afternoon|evening)/.test((document.querySelector('#v-today h1') || {}).textContent || '')", 4000);
+  note("the Today tab opens with its own greeting", !!todayShown);
+
+  // 15. Habits, journal, notes, memory and schedule work and filter.
+  await js("window.raphael.addData('habits', { name: 'Drink water', emoji: '💧' })");
+  await js("document.querySelector('#nav button[data-view=\"habits\"]').click()");
+  const habitShown = await until("(() => { const c = document.querySelector('#habitList .habit-card'); return c && c.textContent.includes('Drink water'); })()", 5000);
+  note("a habit shows on the Habits tab", !!habitShown);
+  await js("document.querySelector('#habitList .habit-check').click()");
+  const habitDone = await until("(() => { const c = document.querySelector('#habitList .habit-card'); return c && c.classList.contains('done') && (c.querySelector('.habit-check') || {}).textContent.includes('✓'); })()", 5000);
+  note("a habit can be checked off", !!habitDone);
+  await js("document.querySelector('#nav button[data-view=\"journal\"]').click()");
+  await js("(() => { document.querySelector('#journalText').value = 'A calm test day.'; document.querySelector('#journalMoods button[data-mood=\"great\"]').click(); document.querySelector('#journalSave').click(); return true; })()");
+  const journalShown = await until("(() => { const e = document.querySelector('#journalList .journal-entry'); return e && e.textContent.includes('A calm test day.') && e.textContent.includes('Great'); })()", 5000);
+  note("a journal entry is saved with its mood", !!journalShown);
+  await js("window.raphael.addData('notes', { text: 'Buy oat milk' }); window.raphael.addData('memory', { text: 'My sister lives in Lisbon' }); true");
+  await js("document.querySelector('#nav button[data-view=\"notes\"]').click()");
+  const noteShown = await until("!!document.querySelector('#noteList .note-card')", 5000);
+  note("notes have their own card look", !!noteShown);
+  await js("(() => { const f = document.querySelector('#noteFilter'); f.value = 'oat'; f.dispatchEvent(new Event('input', { bubbles: true })); return true; })()");
+  const noteFiltered = await until("document.querySelectorAll('#noteList .note-card').length === 1 && document.querySelector('#noteList').textContent.includes('Buy oat milk')", 4000);
+  note("notes filter as you type", !!noteFiltered);
+  await js("(() => { const f = document.querySelector('#noteFilter'); f.value = ''; f.dispatchEvent(new Event('input', { bubbles: true })); return true; })()");
+  await js("document.querySelector('#nav button[data-view=\"memory\"]').click()");
+  const memShown = await until("document.querySelector('#memList .mem-card') && document.querySelector('#memList').textContent.includes('Lisbon')", 4000);
+  note("memory has its own card look", !!memShown);
+
+  // 16. Focus timer starts and pauses.
+  await js("document.querySelector('#nav button[data-view=\"focus\"]').click()");
+  await js("document.querySelector('#focusToggle').click()");
+  const focusOn = await until("(() => { const b = document.querySelector('#focusToggle'); return b && b.textContent === 'Pause' && document.querySelector('#focusLabel').textContent.includes('Focus'); })()", 5000);
+  note("the focus timer starts", !!focusOn);
+  await js("document.querySelector('#focusToggle').click()");
+  const focusOff = await until("document.querySelector('#focusToggle').textContent === 'Resume'", 4000);
+  note("the focus timer pauses", !!focusOff);
+  await js("document.querySelector('#focusReset').click()");
+
+  // 17. The command palette opens from the keyboard and finds things.
+  await send("Input.dispatchKeyEvent", { type: "keyDown", key: "k", code: "KeyK", modifiers: 2, windowsVirtualKeyCode: 75 });
+  await send("Input.dispatchKeyEvent", { type: "keyUp", key: "k", code: "KeyK", modifiers: 2, windowsVirtualKeyCode: 75 });
+  const palOpen = await until("!document.querySelector('#palette').hidden", 4000);
+  note("Ctrl K opens the command palette", !!palOpen);
+  await js("(() => { const i = document.querySelector('#paletteInput'); i.value = 'journal'; i.dispatchEvent(new Event('input', { bubbles: true })); return true; })()");
+  const palHit = await until("document.querySelector('#paletteList').textContent.includes('Open Journal')", 3000);
+  note("the palette finds tabs and notes", !!palHit);
+  await send("Input.dispatchKeyEvent", { type: "keyDown", key: "Escape", code: "Escape", windowsVirtualKeyCode: 27 });
+  await send("Input.dispatchKeyEvent", { type: "keyUp", key: "Escape", code: "Escape", windowsVirtualKeyCode: 27 });
+  const palClosed = await until("document.querySelector('#palette').hidden", 3000);
+  note("Escape closes the palette", !!palClosed);
+
+  // 18. Unclear speech gets a gentle question, and Rafael still means Raphael.
+  const vfix = await js("window.__voice.fix('close rafael')");
+  note("Rafael is read as Raphael", vfix === "close Raphael", vfix);
+  const vraf = await js("window.__voice.heard('close rafael', { confidence: 0.95, simulate: true })");
+  note("close rafael is understood as closing Raphael", !!vraf && vraf.actions && vraf.actions[0] && vraf.actions[0].tool === "quit_self", JSON.stringify(vraf));
+  const vcl = await js("(() => { window.__voice.reset(); const r = window.__voice.heard('start a focus session', { confidence: 0.4, simulate: true }); const p = window.__voice.pending(); return { r: !!r, kind: p && p.kind, label: p && p.options && p.options[0] && p.options[0].label, asked: [...document.querySelectorAll('#log .bot .bubble')].map((b) => b.textContent).some((t) => t.includes('Did you mean')) }; })()");
+  note("unclear speech asks what was meant", vcl && vcl.kind === "choice" && /Start a focus session/.test(vcl.label || "") && vcl.asked, JSON.stringify(vcl));
+  const vy = await js("(() => { const r = window.__voice.heard('yes', { confidence: 0.9, simulate: true }); return { left: window.__voice.pending(), r: r && r.fixed || '' }; })()");
+  note("saying yes confirms the guess", vy && vy.left === null && /focus/.test(vy.r), JSON.stringify(vy));
+  const vrep = await js("(() => { window.__voice.reset(); window.__voice.heard('flurb wumbo', { confidence: 0.25, simulate: true }); const p = window.__voice.pending(); return { kind: p && p.kind, asked: [...document.querySelectorAll('#log .bot .bubble')].map((b) => b.textContent).some((t) => t.includes(\"didn't quite catch\")) }; })()");
+  note("muffled speech asks to repeat", vrep && vrep.kind === "repeat" && vrep.asked, JSON.stringify(vrep));
+  await js("window.__voice.reset()");
+
+  // 19. Reminders, snooze, export, chimes and the developer lab.
+  const rem = await js("(async () => { window.__raphLastReminder = { title: 'Stretch' }; const r = await window.__raphSnooze(5); const d = await window.raphael.getData(); return { ok: r && r.ok, snoozed: (d.schedule || []).some((e) => String(e.title).startsWith('Snoozed: Stretch')) }; })()");
+  note("a reminder can be snoozed", rem && rem.ok && rem.snoozed, JSON.stringify(rem));
+  const exp = await js("(async () => { const r = await window.__raphExportMd({ noDownload: true }); return { ok: r.ok, name: r.name, md: r.markdown || '' }; })()");
+  note("everything exports as Markdown", exp && exp.ok && /\.md$/.test(exp.name) && exp.md.includes('## Notes') && exp.md.includes('Buy oat milk') && exp.md.includes('## Journal') && exp.md.includes('A calm test day.'), JSON.stringify({ ok: exp && exp.ok, name: exp && exp.name, len: exp && exp.md && exp.md.length }));
+  const chimeOk = await js("(() => { try { chime('focus', true); return true; } catch (e) { return String(e); } })()");
+  note("the gentle chime plays without error", chimeOk === true, chimeOk);
+
+  // 20. Settings: per-tab looks, daylight theme, data tab, then the developer lab.
+  await js("document.querySelector('#settingsBtn').click(); true");
+  await until("document.querySelector('#drawer').classList.contains('open')", 5000);
+  const tabsBar = await js("[...document.querySelectorAll('#tabs button')].map((b) => b.dataset.tab).filter(Boolean)");
+  note("Settings has tabs for every part of the app", ["general", "voice", "look", "apps", "data", "ai"].every((t) => tabsBar.includes(t)), (tabsBar || []).join(", "));
+  await js("document.querySelector('#tabs button[data-tab=\"data\"]').click(); true");
+  const dataTab = await until("document.querySelector('#drawer').dataset.tab === 'data' && /Data/.test(document.querySelector('#tabIntro').textContent) && !!document.getElementById('exportMd') && document.querySelector('#tabIntro').className.includes('ti-data')", 4000);
+  note("the Data tab has its own look and tools", !!dataTab);
+  const stats = await js("(() => { const d = document.querySelector('#dataStats'); return d ? d.textContent : ''; })()");
+  note("the Data tab counts what is saved", /Notes/.test(stats) && /Habits/.test(stats) && /KB/.test(stats), stats);
+  await js("document.querySelector('#tabs button[data-tab=\"look\"]').click(); document.querySelector('#swatches button[data-theme=\"daylight\"]').click(); true");
+  const dayOk = await until("(() => { const v = getComputedStyle(document.documentElement).getPropertyValue('--a').trim().toLowerCase(); return document.documentElement.dataset.theme === 'daylight' && (v === '#8f4c1e' || v === 'rgb(143, 76, 30)') && document.querySelector('#drawer').dataset.tab === 'look' && document.querySelector('#tabIntro').className.includes('ti-look'); })()", 5000);
+  note("Daylight is a warm, calm theme", !!dayOk, await js("document.documentElement.dataset.theme + ' ' + getComputedStyle(document.documentElement).getPropertyValue('--a')"));
+  await js("document.querySelector('#swatches button[data-theme=\"midnight\"]').click(); true");
+  await js("(() => { const o = document.querySelector('.brand .mini-orb'); for (let i = 0; i < 7; i++) o.click(); return true; })()");
+  const lockOpen = await until("!document.querySelector('#devLock').hidden", 3000);
+  note("seven taps open the developer lock", !!lockOpen);
+  await js("(() => { const p = document.querySelector('#devPass'); p.value = 'raphdevtool'; document.querySelector('#devForm').requestSubmit(); return true; })()");
+  const devOpen = await until("document.body.classList.contains('dev') && document.querySelector('#drawer').dataset.tab === 'ai' && !document.querySelector('#devTab').hidden", 5000);
+  note("the password opens the Advanced tab", !!devOpen);
+  const intro = await js("(() => { const t = document.querySelector('#tabIntro'); return { hidden: t.hidden, text: t.textContent, cls: t.className }; })()");
+  note("each settings tab gets its own intro", intro && !intro.hidden && /Advanced/.test(intro.text) && intro.cls.includes('ti-dev'), JSON.stringify(intro));
+  const lab = await js("(() => ({ lab: !!document.getElementById('devLab'), voice: !!document.getElementById('devVoiceRun'), inspect: !!document.getElementById('devInspectBtn'), self: !!document.getElementById('devSelfTest'), wipe: !!document.getElementById('devWipe'), store: (document.querySelector('#devStorage') || {}).textContent || '' }))()");
+  note("the developer lab has test and reset tools", !!(lab && lab.lab && lab.voice && lab.inspect && lab.self && lab.wipe && /Saved keys/.test(lab.store)), JSON.stringify(lab).slice(0, 200));
+  await js("document.querySelector('#devSelfTest').click(); true");
+  const diag = await until("(() => { const r = window.__raphDiag; return r && r.length ? r : null; })()", 5000);
+  const failedDiag = (diag || []).filter((r) => !r.pass).map((r) => r.name);
+  note("the developer self-test passes", !!diag && diag.length >= 12 && failedDiag.length === 0, failedDiag.join(", ") || "no results");
+  await js("(() => { document.querySelector('#devVoiceText').value = 'close rafael'; document.querySelector('#devVoiceConf').value = '0.95'; document.querySelector('#devVoiceSim').checked = true; document.querySelector('#devVoiceRun').click(); return true; })()");
+  const voiceLog = await until("(() => { const l = document.querySelector('#devVoiceLog'); return l && l.textContent.includes('close Raphael') ? l.textContent : ''; })()", 4000);
+  note("the lab logs a test phrase in plain words", !!voiceLog, voiceLog || "no log");
+  await js("document.querySelector('#closeSettings').click(); true");
+  const shut2 = await until("!document.querySelector('#drawer').classList.contains('open')", 4000);
+  note("Settings closes again", !!shut2);
 
 } catch (e) {
   note("the page stayed usable", false, e.message);

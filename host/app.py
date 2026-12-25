@@ -89,7 +89,7 @@ ALLOWED_ORIGINS = os.environ.get("ALLOWED_ORIGINS", "*").strip()
 UPSTREAM_TIMEOUT = float(os.environ.get("UPSTREAM_TIMEOUT", "100"))
 PORT = int(os.environ.get("PORT", "8080"))
 
-VERSION = "raphael-host 1.0"
+VERSION = "raphael-host 1.2"
 STARTED = time.time()
 
 
@@ -121,7 +121,7 @@ def _ask_model(model, payload):
                 "Content-Type": "application/json",
                 "Accept": "application/json",
                 "Authorization": "Bearer " + UPSTREAM_KEY,
-                "User-Agent": "raphael-host/1.0",
+                "User-Agent": "raphael-host/1.2",
             },
         )
         try:
@@ -139,17 +139,17 @@ def _ask_model(model, payload):
             raise GatewayError(502, _explain(e.code, raw),
                                fatal=e.code in (401, 403))
         except urllib.error.URLError as e:
-            raise GatewayError(504, "I cannot reach the AI provider. Check UPSTREAM_URL. (%s)" % e.reason,
+            raise GatewayError(504, "I cannot reach the model service. Check UPSTREAM_URL. (%s)" % e.reason,
                                fatal=True)
         except (TimeoutError, OSError):
-            raise GatewayError(504, "The AI provider did not answer in time. Try again.", fatal=True)
+            raise GatewayError(504, "The model service did not answer in time. Try again.", fatal=True)
         try:
             data = json.loads(resp.read().decode("utf-8", "replace") or "{}")
         except ValueError:
-            raise GatewayError(502, "The AI provider sent an answer that could not be read.")
+            raise GatewayError(502, "The model service sent an answer that could not be read.")
         choices = data.get("choices") or []
         if not choices:
-            raise GatewayError(502, "The AI provider sent an empty answer.")
+            raise GatewayError(502, "The model service sent an empty answer.")
         msg = choices[0].get("message") or {}
         content = msg.get("content") or ""
         if not isinstance(content, str):
@@ -162,7 +162,7 @@ def _ask_model(model, payload):
             except ValueError:
                 raise GatewayError(502, "The model did not send valid JSON.")
         return content, choices[0].get("finish_reason") or "stop"
-    raise GatewayError(502, "The AI provider refused the request.")
+    raise GatewayError(502, "The model service refused the request.")
 
 
 def _post_upstream(payload):
@@ -177,7 +177,7 @@ def _post_upstream(payload):
             if e.fatal:
                 raise
             last = e
-    raise last or GatewayError(502, "The AI provider refused the request.")
+    raise last or GatewayError(502, "The model service refused the request.")
 
 
 def _explain(code, raw):
@@ -190,16 +190,16 @@ def _explain(code, raw):
         detail = raw
     detail = " ".join(str(detail).split())[:200]
     if code in (401, 403):
-        return "The AI key on the server is wrong or has no access. Check UPSTREAM_KEY."
+        return "The model key on the server is wrong or has no access. Check UPSTREAM_KEY."
     if code == 402:
-        return "The AI account has no credit left. Add credit, then try again."
+        return "The model account has no credit left. Add credit, then try again."
     if code == 404:
-        return "The AI provider does not know that model. Check UPSTREAM_MODEL."
+        return "The model service does not know that model. Check UPSTREAM_MODEL."
     if code == 429:
-        return "The AI model is busy or over its limit. Try again in a moment."
+        return "The model service is busy or over its limit. Try again in a moment."
     if code >= 500:
-        return "The AI provider had a problem. Try again in a moment."
-    return "The AI provider refused the request" + (": " + detail if detail else ".")
+        return "The model service had a problem. Try again in a moment."
+    return "The model service refused the request" + (": " + detail if detail else ".")
 
 
 # ------------------------------------------------------------------ helpers
@@ -253,7 +253,7 @@ def _to_openai(body):
 
 # ------------------------------------------------------------------ server
 class Handler(BaseHTTPRequestHandler):
-    server_version = "RaphaelHost/1.0"
+    server_version = "RaphaelHost/1.2"
     protocol_version = "HTTP/1.0"
 
     # ---- plumbing
@@ -450,7 +450,7 @@ class Handler(BaseHTTPRequestHandler):
     def _chat(self):
         body = self._body()
         if not UPSTREAM_KEY:
-            raise GatewayError(503, "The server has no AI key yet. Set UPSTREAM_KEY in the server settings, then try again.")
+            raise GatewayError(503, "The server has no model key yet. Set UPSTREAM_KEY in the server settings, then try again.")
         # The app always asks for one whole answer, so there is no streaming here.
         payload = _to_openai(body)
         content, finish, used = _post_upstream(payload)
