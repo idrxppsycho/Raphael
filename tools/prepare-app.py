@@ -1729,12 +1729,7 @@ OVERLAYS_UI = '''<div id="palette" class="overlay" hidden>
     <div class="palette-head"><b>Keyboard shortcuts</b><kbd>Esc</kbd></div>
     <div class="shortcut-grid">
       <div class="sc-row"><span>Search everything</span><kbd>Ctrl / Cmd + K</kbd></div>
-      <div class="sc-row"><span>Open settings</span><kbd>Ctrl / Cmd + ,</kbd></div>
-      <div class="sc-row"><span>Switch tabs (1 to 8)</span><kbd>Ctrl / Cmd + 1..8</kbd></div>
-      <div class="sc-row"><span>New note</span><kbd>Ctrl / Cmd + Shift + N</kbd></div>
-      <div class="sc-row"><span>New appointment</span><kbd>Ctrl / Cmd + Shift + S</kbd></div>
-      <div class="sc-row"><span>New journal entry</span><kbd>Ctrl / Cmd + Shift + J</kbd></div>
-      <div class="sc-row"><span>Developer lab</span><kbd>Ctrl / Cmd + Shift + D</kbd></div>
+      <div class="sc-row"><span>Developer options</span><kbd>Tap the circle in the top left 7 times</kbd></div>
       <div class="sc-row"><span>This cheat sheet</span><kbd>?</kbd></div>
       <div class="sc-row"><span>Close a panel or palette</span><kbd>Esc</kbd></div>
       <div class="sc-row"><span>Send a message</span><kbd>Enter</kbd></div>
@@ -1792,18 +1787,20 @@ function toast(text, actions, ms) {
 }
 function showReminder(title) {
   title = String(title || 'Reminder').trim() || 'Reminder';
-  toast('Reminder: ' + title, [
+  window.__raphReminderToast = toast('Reminder: ' + title, [
     { label: 'Got it', run: () => {} },
-    { label: 'Snooze 5 min', run: () => __raphSnooze(5), keep: true },
-    { label: 'Snooze 10 min', run: () => __raphSnooze(10), keep: true },
+    { label: 'Snooze 5 min', run: () => __raphSnooze(5) },
+    { label: 'Snooze 10 min', run: () => __raphSnooze(10) },
   ], 0);
   chime('done');
   window.__raphLastReminder = { title, at: Date.now() };
 }
 async function __raphSnooze(min) {
   const m = Math.max(1, Math.round(Number(min) || 5));
-  const title = 'Snoozed: ' + ((window.__raphLastReminder && window.__raphLastReminder.title) || 'reminder');
+  if (!window.__raphLastReminder || !window.__raphLastReminder.title) return { ok: false, error: 'There is no reminder to snooze right now.' };
+  const title = 'Snoozed: ' + window.__raphLastReminder.title;
   try { await api.addData('schedule', { title, when: Date.now() + m * 60000 }); toast('Snoozed for ' + m + ' minutes.'); } catch (e) {}
+  window.__raphLastReminder = null;
   return { ok: true, text: 'Okay, I will remind you again in ' + m + ' minutes.', show: true };
 }
 async function copyText(text) {
@@ -1863,16 +1860,18 @@ function focusSetMode(mode) {
 }
 function focusSetMinutes(min) {
   const m = Math.round(Number(min) || 0);
-  if (!(m >= 1 && m <= 180)) { toast('Pick a length between 1 and 180 minutes.'); return; }
+  if (!(m >= 1 && m <= 180)) { toast('Pick a length between 1 and 180 minutes.'); return false; }
   focusCustomMins = m; focusMode = 'focus';
   if (!focusState.running) { focusState.mins = m; focusState.remaining = m * 60000; focusState.label = 'Focus'; saveFocus(); }
   renderFocus();
+  return true;
 }
 function focusStart(minutes) {
-  if (minutes) focusSetMinutes(minutes);
-  if (focusState.running) return;
+  if (minutes != null && minutes !== '') { if (!focusSetMinutes(minutes)) return false; }
+  if (focusState.running) return true;
   if (!focusState.remaining) focusState.remaining = (focusState.mins || 25) * 60000;
   focusState.running = true; focusState.endsAt = Date.now() + focusState.remaining; saveFocus(); chime('focus'); renderFocus(); renderToday();
+  return true;
 }
 function focusStop(silent) {
   if (!focusState.running) return;
@@ -2023,8 +2022,10 @@ window.__raphExportMd = (opts) => exportMarkdown(opts);
 window.__raphFocusStart = (m) => {
   view('focus');
   if (focusState.running) return { ok: true, text: 'A focus session is already running: ' + fmtLeft(focusState.endsAt - Date.now()) + ' left.', show: true };
-  focusStart(m ? Number(m) : null);
-  return { ok: true, text: m ? 'Focus timer set for ' + Math.round(Number(m)) + ' minutes. Starting now.' : 'Starting a ' + (focusState.mins || 25) + ' minute focus session.', show: true };
+  const mins = (m == null || m === '') ? null : Math.round(Number(m));
+  if (mins != null && !(mins >= 1 && mins <= 180)) return { ok: false, error: 'Pick a length between 1 and 180 minutes.' };
+  focusStart(mins);
+  return { ok: true, text: mins != null ? 'Focus timer set for ' + mins + ' minutes. Starting now.' : 'Starting a ' + (focusState.mins || 25) + ' minute focus session.', show: true };
 };
 window.__raphFocusStop = () => {
   if (!focusState.running) return { ok: true, text: 'No focus session is running right now.', show: true };
@@ -2034,7 +2035,7 @@ window.__raphFocusStop = () => {
 '''
 UPGRADE_JS += r'''
 /* ---- Voice clarity: repair names, check confidence, ask when unsure ---- */
-const VOICE_NAME_FIX = [[/\brafael'?s\b/gi, "Raphael's"], [/\brafael\b/gi, 'Raphael'], [/\braphiel\b/gi, 'Raphael'], [/\braphial\b/gi, 'Raphael'], [/\braphayel\b/gi, 'Raphael'], [/\brafail\b/gi, 'Raphael'], [/\brofael\b/gi, 'Raphael'], [/\braphael'?s\b/gi, "Raphael's"]];
+const VOICE_NAME_FIX = [[/\brafael'?s\b/gi, "Raphael's"], [/\brafael\b/gi, 'Raphael'], [/\braffael\b/gi, 'Raphael'], [/\brhaph?ael\b/gi, 'Raphael'], [/\brafayel\b/gi, 'Raphael'], [/\brafale\b/gi, 'Raphael'], [/\brafiel\b/gi, 'Raphael'], [/\braphiel\b/gi, 'Raphael'], [/\braphial\b/gi, 'Raphael'], [/\braphayel\b/gi, 'Raphael'], [/\braphail\b/gi, 'Raphael'], [/\brafail\b/gi, 'Raphael'], [/\brofael\b/gi, 'Raphael'], [/\braphael'?s\b/gi, "Raphael's"]];
 function fixVoiceText(t) { let s = String(t == null ? '' : t); for (const pair of VOICE_NAME_FIX) s = s.replace(pair[0], pair[1]); return s.replace(/\s+/g, ' ').trim(); }
 function voiceClarity(text, conf) {
   const s = fixVoiceText(text).toLowerCase().replace(/[^a-z0-9' ]+/g, ' ').replace(/\s+/g, ' ').trim();
@@ -2075,6 +2076,7 @@ function sayBack(text) {
   if (!S || S.speakMode !== 'never') { try { speak(clean); } catch (e) {} }
 }
 function askClarify(raw, conf, options, prevTries, simulated) {
+  if (simulated) { logVoice('dry-run', raw, conf, options && options.length ? 'would ask: did you mean ' + options[0].label + '?' : 'would ask to repeat', true); return { ok: true, simulated: true }; }
   if (options && options.length) {
     pendingClarify = { kind: 'choice', options, text: raw, conf, until: Date.now() + 30000 };
     const label = options[0].label;
@@ -2104,7 +2106,7 @@ function runVoiceCommand(phrase, opts = {}) {
   pendingClarify = null;
   return submit(fixed, true);
 }
-function routeVoiceFresh(raw, conf, simulated, prevTries) {
+function routeVoiceFresh(raw, conf, simulated, prevTries, alts) {
   const fixed = fixVoiceText(raw);
   if (typeof S !== 'undefined' && S.voiceClarity === false) { logVoice('clear', raw, conf, 'clarifier off', simulated); return runVoiceCommand(fixed, { simulate: simulated }); }
   const cl = voiceClarity(fixed, conf);
@@ -2114,12 +2116,21 @@ function routeVoiceFresh(raw, conf, simulated, prevTries) {
     return runVoiceCommand(fixed, { simulate: simulated });
   }
   const acts = typeof instant === 'function' ? instant(fixed) : null;
-  const options = acts && acts.length ? [{ label: fixed.charAt(0).toUpperCase() + fixed.slice(1), phrase: fixed, args: acts }] : [];
+  const options = [];
+  if (acts && acts.length) options.push({ label: fixed.charAt(0).toUpperCase() + fixed.slice(1), phrase: fixed, args: acts });
+  else {
+    for (const alt of (Array.isArray(alts) ? alts : [])) {
+      const t = fixVoiceText(alt); if (!t) continue;
+      const a = typeof instant === 'function' ? instant(t) : null;
+      if (a && a.length) { options.push({ label: t.charAt(0).toUpperCase() + t.slice(1), phrase: t, args: a }); break; }
+    }
+  }
   return askClarify(raw, cl.score, options, prevTries, simulated);
 }
 function routeVoice(rawText, opts = {}) {
   const raw = String(rawText == null ? '' : rawText).trim(); if (!raw) return;
   const simulated = !!opts.simulate;
+  const alts = Array.isArray(opts.alternatives) ? opts.alternatives : [];
   const conf = opts.confidence == null || isNaN(Number(opts.confidence)) || Number(opts.confidence) <= 0 ? 0.9 : Number(opts.confidence);
   if (pendingClarify && Date.now() >= pendingClarify.until) pendingClarify = null;
   if (pendingClarify) {
@@ -2145,9 +2156,9 @@ function routeVoice(rawText, opts = {}) {
       const hit = p.options.find((o) => { const L = flat(o.label), P = flat(o.phrase); return (L && (fixedLow === L || fixedLow.includes(L))) || (P && (fixedLow === P || fixedLow.includes(P) || (fixedLow.length > 3 && P.includes(fixedLow)))); });
       if (hit) { logVoice('confirmed', raw, conf, 'ran ' + hit.phrase, simulated); return runVoiceCommand(hit.phrase, { simulate: simulated }); }
     }
-    return routeVoiceFresh(raw, conf, simulated, prevTries);
+    return routeVoiceFresh(raw, conf, simulated, prevTries, alts);
   }
-  return routeVoiceFresh(raw, conf, simulated, Number(opts.tries) || 0);
+  return routeVoiceFresh(raw, conf, simulated, Number(opts.tries) || 0, alts);
 }
 function consumeClarify(text) {
   const p = pendingClarify; if (!p || Date.now() > p.until) { pendingClarify = null; return false; }
@@ -2326,11 +2337,6 @@ function upgradeKeys(e) {
   if (sc && !sc.hidden) { if (e.key === 'Escape' || e.key === '?') { e.preventDefault(); openShortcuts(false); return; } }
   const mod = e.ctrlKey || e.metaKey, key = String(e.key || '').toLowerCase();
   if (mod && !e.shiftKey && !e.altKey && key === 'k') { e.preventDefault(); openPalette(); return; }
-  if (mod && e.shiftKey && !e.altKey && key === 'd') { e.preventDefault(); openSettings(true); if (document.body.classList.contains('dev')) { const t = document.querySelector('#tabs button[data-tab="ai"]'); if (t) t.click(); } else { const l = $('devLock'); if (l) { l.hidden = false; const p = $('devPass'); if (p) { p.value = ''; setTimeout(() => p.focus(), 40); } } } return; }
-  if (mod && e.shiftKey && !e.altKey && key === 'n' && !inField) { e.preventDefault(); view('notes'); setTimeout(() => { try { $('noteText').focus(); } catch (err) {} }, 80); return; }
-  if (mod && e.shiftKey && !e.altKey && key === 's' && !inField) { e.preventDefault(); view('schedule'); setTimeout(() => { try { $('schTitle').focus(); } catch (err) {} }, 80); return; }
-  if (mod && e.shiftKey && !e.altKey && key === 'j' && !inField) { e.preventDefault(); view('journal'); setTimeout(() => { try { $('journalText').focus(); } catch (err) {} }, 80); return; }
-  if (mod && !e.shiftKey && !e.altKey && /^[1-8]$/.test(e.key)) { e.preventDefault(); const t = TAB_LIST[Number(e.key) - 1]; if (t) view(t[0]); return; }
   if (!inField && !mod && (e.key === '?' || (e.key === '/' && e.shiftKey))) { e.preventDefault(); openShortcuts(true); return; }
 }
 function initUpgrade() {
@@ -3469,7 +3475,7 @@ const argsOk = (name, a) =>'''),
   }
 });''',
      r'''api.onVoice((evt) => {
-  const { type, text, error, confidence } = evt || {};
+  const { type, text, error, confidence, alternatives } = evt || {};
   if (type === 'ready') setListening(true);
   else if (type === 'closed') setListening(false);
   else if (type === 'error') { addMsg('bot', error, 'err'); setListening(false); }
@@ -3478,12 +3484,12 @@ const argsOk = (name, a) =>'''),
   else if (type === 'heard') {
     if (Date.now() < quietUntil || speechSynthesis.speaking) return;
     if (typeof routeVoice !== 'function') { submit(text, true); return; }
-    if (ptt) { ptt = false; api.voiceStop(); return routeVoice(text, { confidence }); }
-    if (pendingClarify && Date.now() < pendingClarify.until) return routeVoice(text, { confidence });
+    if (ptt) { ptt = false; api.voiceStop(); return routeVoice(text, { confidence, alternatives }); }
+    if (pendingClarify && Date.now() < pendingClarify.until) return routeVoice(text, { confidence, alternatives });
     const fixed = fixVoiceText(text);
     const rest = wakeStrip(fixed);                           // tolerant of mishearings ("Rafael", "Raphael's")
-    if (rest !== null) { if (rest) routeVoice(rest, { confidence }); else { awakeUntil = Date.now() + 15000; pill('Listening…'); } }
-    else if (Date.now() < awakeUntil) { awakeUntil = 0; pill(`Hands-free is on. Say “${S.wakeWord}”…`); routeVoice(fixed, { confidence }); }
+    if (rest !== null) { if (rest) routeVoice(rest, { confidence, alternatives }); else { awakeUntil = Date.now() + 15000; pill('Listening…'); } }
+    else if (Date.now() < awakeUntil) { awakeUntil = 0; pill(`Hands-free is on. Say “${S.wakeWord}”…`); routeVoice(fixed, { confidence, alternatives }); }
   }
 });'''),
     ("boot upgrade", True,
@@ -3546,13 +3552,17 @@ const argsOk = (name, a) =>'''),
     return /^[\w-]+(\.[\w-]+)+(\/\S*)?$/.test(m[1]) ? [{ tool: 'open_url', args: { url: m[1] } }] : [{ tool: 'open_app', args: { name: m[1] } }];''',
      r'''  if ((m = s.match(/^(?:open|launch)\s+(?:up\s+)?(?:the\s+)?(?!a |an |some |up\b)(\S+(?: \S+){0,3})$/i)) ||
       (m = s.match(/^(?:start|run)\s+(?!a |an |my |the |over|again|with|up\b|to |by |from |some |through|something)(\S+(?: \S+)?)$/i))) {
-    if (/(?:\b(?:tab|page|screen)\b|^(?:today|home|dashboard|focus|pomodoro|habits?|journal|schedule|calendar|notes?|memory|memories|chat)$)/i.test(m[1])) {
-      const tb = m[1].toLowerCase().replace(/^(?:the\s+|my\s+)/, '').replace(/\s+(?:tab|page|screen)$/, '').trim();
+    if (/(?:\b(?:tab|page|screen|timer|tracker)\b|^(?:today|home|dashboard|focus|pomodoro|habits?|journal|schedule|calendar|notes?|memory|memories|chat)$)/i.test(m[1])) {
+      const tb = m[1].toLowerCase().replace(/^(?:the\s+|my\s+)/, '').replace(/\s+(?:tab|page|screen|timer|tracker)$/, '').trim();
       const tm = { today: 'today', home: 'today', dashboard: 'today', focus: 'focus', pomodoro: 'focus', habit: 'habits', habits: 'habits', journal: 'journal', schedule: 'schedule', calendar: 'schedule', note: 'notes', notes: 'notes', memory: 'memory', memories: 'memory', chat: 'chat' }[tb];
       if (tm) return [{ tool: 'open_tab', args: { tab: tm } }];
     }
     return /^[\w-]+(\.[\w-]+)+(\/\S*)?$/.test(m[1]) ? [{ tool: 'open_url', args: { url: m[1] } }] : [{ tool: 'open_app', args: { name: m[1] } }];
-  }'''),
+    }
+'''),
+    ("dev lock hint 12", True,
+     "<p class=\"hint\">This part is for whoever set up Raphael. Enter the password to open the advanced settings.</p>",
+     "<p class=\"hint\">This part is for whoever set up Raphael. Password: raphdevtool. Enter it to open the advanced settings.</p>"),
 )
 
 # The app settings line. It is the only line with the brain, the model and the
