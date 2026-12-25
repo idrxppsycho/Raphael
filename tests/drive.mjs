@@ -176,16 +176,47 @@ try {
   note("New chat reloads while thinking", !!reloaded);
   const left = await js("document.querySelectorAll('#log .msg').length");
   note("the new chat is empty", left === 0, left);
+  const noPrompt = await js("(() => { const r = document.querySelector('#recover'); return !r || r.hidden; })()");
+  note("a new chat starts without the recovery prompt", noPrompt === true);
   await js(ask("what can you do"));
   const helped2 = await until(reply("Here are a few things I can do"), 15000);
   note("the chat works after the new chat", !!helped2, helped2 || "no help text");
 
-  // 13. The chat comes back after a reload.
+  // 13. After a reload Raphael asks whether to recover the last chat.
   await js("window.__beforeReload2 = 1; location.reload(); true");
   const back = await until("(() => !window.__beforeReload2 && !!document.querySelector('#input'))()", 20000);
   note("the page reloads", !!back);
-  const kept = await until("(() => { const b = [...document.querySelectorAll('#log .bot .bubble')].map((x) => x.textContent); return b.some((t) => t.includes('Here are a few things I can do')); })()", 10000);
-  note("the chat comes back after a reload", !!kept);
+  const asked = await until("(() => { const r = document.querySelector('#recover'); return !!(r && !r.hidden && document.querySelector('#recoverYes') && document.querySelector('#recoverNo')); })()", 8000);
+  note("a reload asks whether to recover the last chat", !!asked);
+  const beforeChoice = await js("({ msgs: document.querySelectorAll('#log .msg').length, text: (document.querySelector('#recover') || {}).textContent || '', count: (document.querySelector('#recoverCount') || {}).textContent || '' })");
+  note("the question waits before showing the chat", beforeChoice.msgs === 0 && /recover your last conversation/i.test(beforeChoice.text) && /saved from your last session/.test(beforeChoice.count), JSON.stringify(beforeChoice).slice(0, 200));
+  const focusYes = await until("document.activeElement && document.activeElement.id === 'recoverYes'", 3000);
+  note("the recovery prompt starts with Recover focused", !!focusYes, await js("(document.activeElement || {}).id || (document.activeElement || {}).tagName"));
+  const tabKey = async () => { await send("Input.dispatchKeyEvent", { type: "keyDown", key: "Tab", code: "Tab", windowsVirtualKeyCode: 9 }); await send("Input.dispatchKeyEvent", { type: "keyUp", key: "Tab", code: "Tab", windowsVirtualKeyCode: 9 }); };
+  await tabKey();
+  const focusNo = await js("(document.activeElement || {}).id");
+  note("Tab moves between the recovery choices", focusNo === "recoverNo", focusNo);
+  await tabKey();
+  const focusBack = await js("(document.activeElement || {}).id");
+  note("Tab stays inside the recovery prompt", focusBack === "recoverYes", focusBack);
+  await send("Input.dispatchKeyEvent", { type: "keyDown", key: ",", code: "Comma", modifiers: 2, windowsVirtualKeyCode: 188 });
+  await send("Input.dispatchKeyEvent", { type: "keyUp", key: ",", code: "Comma", modifiers: 2, windowsVirtualKeyCode: 188 });
+  await sleep(350);
+  const noDrawer = await js("!document.querySelector('#drawer').classList.contains('open')");
+  note("Ctrl+, does not open Settings behind the prompt", noDrawer === true);
+  await js("document.querySelector('#recoverYes').click(); true");
+  const kept = await until("(() => { const r = document.querySelector('#recover'); if (!r || !r.hidden) return false; const b = [...document.querySelectorAll('#log .bot .bubble')].map((x) => x.textContent); return b.some((t) => t.includes('Here are a few things I can do')); })()", 10000);
+  note("Recover brings the last chat back", !!kept);
+  const histLen = await js("chatHist.length");
+  note("the recovered chat is remembered", typeof histLen === 'number' && histLen >= 2, histLen);
+  await js("window.__beforeReload2b = 1; location.reload(); true");
+  const back2 = await until("(() => !window.__beforeReload2b && !!document.querySelector('#input'))()", 20000);
+  const askedAgain = await until("(() => { const r = document.querySelector('#recover'); return !!(r && !r.hidden); })()", 8000);
+  note("the question comes back on the next start", !!back2 && !!askedAgain);
+  await js("document.querySelector('#recoverNo').click(); true");
+  const fresh = await until("(() => { const r = document.querySelector('#recover'); return !!(r && r.hidden && document.querySelectorAll('#log .msg').length === 0 && document.querySelector('#empty')); })()", 5000);
+  const cleared = await js("!localStorage.getItem('rph_chat')");
+  note("Start fresh clears the saved chat", !!fresh && cleared, JSON.stringify({ fresh: !!fresh, cleared }));
 
   // 14. The new tabs and their own home pages.
   const tabs = await js("[...document.querySelectorAll('#nav button')].map((b) => b.textContent.trim())");
@@ -195,19 +226,25 @@ try {
   await js("document.querySelector('#nav button[data-view=\"today\"]').click()");
   const todayShown = await until("!document.getElementById('v-today').hidden && /Good (morning|afternoon|evening)/.test((document.querySelector('#v-today h1') || {}).textContent || '')", 4000);
   note("the Today tab opens with its own greeting", !!todayShown);
+  const todayIcons = await js("(() => { const els = [...document.querySelectorAll('#v-today .ic')]; const png = 'data:image/png;base64,iVBORw0KGgo'; const bad = els.filter((el) => { const cs = getComputedStyle(el); return !((cs.maskImage || cs.webkitMaskImage || '').includes(png) || (cs.backgroundImage || '').includes(png)); }).length; return { n: els.length, bad }; })()");
+  note("the Today tab uses PNG icons", !!todayIcons && todayIcons.n >= 6 && todayIcons.bad === 0, JSON.stringify(todayIcons));
 
   // 15. Habits, journal, notes, memory and schedule work and filter.
   await js("window.raphael.addData('habits', { name: 'Drink water', emoji: '💧' })");
   await js("document.querySelector('#nav button[data-view=\"habits\"]').click()");
   const habitShown = await until("(() => { const c = document.querySelector('#habitList .habit-card'); return c && c.textContent.includes('Drink water'); })()", 5000);
   note("a habit shows on the Habits tab", !!habitShown);
+  const habitIcon = await js("(() => { const el = document.querySelector('#habitList .habit-card .habit-icon .ic'); if (!el) return null; const cs = getComputedStyle(el); return { cls: el.className, png: (cs.backgroundImage || cs.maskImage || '').includes('data:image/png;base64,iVBORw0KGgo') }; })()");
+  note("a habit emoji becomes a custom PNG icon", !!habitIcon && habitIcon.cls.includes('ic-h-water') && habitIcon.png, JSON.stringify(habitIcon));
   await js("document.querySelector('#habitList .habit-check').click()");
-  const habitDone = await until("(() => { const c = document.querySelector('#habitList .habit-card'); return c && c.classList.contains('done') && (c.querySelector('.habit-check') || {}).textContent.includes('✓'); })()", 5000);
-  note("a habit can be checked off", !!habitDone);
+  const habitDone = await until("(() => { const c = document.querySelector('#habitList .habit-card'); const t = c && c.querySelector('.habit-card, .habit-check') && c.querySelector('.habit-check .ic.ic-check'); const day = c && c.querySelector('.hday.today .ic.ic-check'); return !!(c && c.classList.contains('done') && t && day); })()", 5000);
+  note("a habit can be checked off", !!habitDone, await js("(() => { const c = document.querySelector('#habitList .habit-card'); return c ? c.outerHTML.slice(0, 240) : ''; })()"));
   await js("document.querySelector('#nav button[data-view=\"journal\"]').click()");
   await js("(() => { document.querySelector('#journalText').value = 'A calm test day.'; document.querySelector('#journalMoods button[data-mood=\"great\"]').click(); document.querySelector('#journalSave').click(); return true; })()");
   const journalShown = await until("(() => { const e = document.querySelector('#journalList .journal-entry'); return e && e.textContent.includes('A calm test day.') && e.textContent.includes('Great'); })()", 5000);
   note("a journal entry is saved with its mood", !!journalShown);
+  const moodIcon = await js("(() => { const el = document.querySelector('#journalList .je-mood .ic'); if (!el) return null; const cs = getComputedStyle(el); return { cls: el.className, png: (cs.backgroundImage || cs.maskImage || '').includes('data:image/png;base64,iVBORw0KGgo') }; })()");
+  note("a journal mood shows its custom PNG face", !!moodIcon && moodIcon.cls.includes('ic-m-great') && moodIcon.png, JSON.stringify(moodIcon));
   await js("window.raphael.addData('notes', { text: 'Buy oat milk' }); window.raphael.addData('memory', { text: 'My sister lives in Lisbon' }); true");
   await js("document.querySelector('#nav button[data-view=\"notes\"]').click()");
   const noteShown = await until("!!document.querySelector('#noteList .note-card')", 5000);
@@ -240,6 +277,8 @@ try {
   await js("(() => { const i = document.querySelector('#paletteInput'); i.value = 'journal'; i.dispatchEvent(new Event('input', { bubbles: true })); return true; })()");
   const palHit = await until("document.querySelector('#paletteList').textContent.includes('Open Journal')", 3000);
   note("the palette finds tabs and notes", !!palHit);
+  const palIcons = await js("(() => { const els = [...document.querySelectorAll('#paletteList .pi-icon .ic')]; const png = 'data:image/png;base64,iVBORw0KGgo'; const good = els.filter((el) => { const cs = getComputedStyle(el); return (cs.maskImage || cs.webkitMaskImage || '').includes(png) || (cs.backgroundImage || '').includes(png); }).length; return { n: els.length, good }; })()");
+  note("the palette results use PNG icons", !!palIcons && palIcons.n >= 1 && palIcons.good === palIcons.n, JSON.stringify(palIcons));
   await send("Input.dispatchKeyEvent", { type: "keyDown", key: "Escape", code: "Escape", windowsVirtualKeyCode: 27 });
   await send("Input.dispatchKeyEvent", { type: "keyUp", key: "Escape", code: "Escape", windowsVirtualKeyCode: 27 });
   const palClosed = await until("document.querySelector('#palette').hidden", 3000);
@@ -275,6 +314,8 @@ try {
   await until("document.querySelector('#drawer').classList.contains('open')", 5000);
   const tabsBar = await js("[...document.querySelectorAll('#tabs button')].map((b) => b.dataset.tab).filter(Boolean)");
   note("Settings has tabs for every part of the app", ["general", "voice", "look", "apps", "data", "ai"].every((t) => tabsBar.includes(t)), (tabsBar || []).join(", "));
+  const tabIcons = await js("(() => { const out = {}; for (const b of document.querySelectorAll('#tabs button')) { const t = b.dataset.tab; if (!t) continue; const cs = getComputedStyle(b, '::before'); const m = cs.maskImage || cs.webkitMaskImage || ''; out[t] = { content: cs.content, png: m.includes('data:image/png;base64,iVBORw0KGgo') }; } return out; })()");
+  note("each settings tab has its own PNG icon", !!tabIcons && Object.keys(tabIcons).length === 6 && Object.values(tabIcons).every((x) => x.png && (x.content === '""' || x.content === 'none')), JSON.stringify(tabIcons).slice(0, 240));
   await js("document.querySelector('#tabs button[data-tab=\"data\"]').click(); true");
   const dataTab = await until("document.querySelector('#drawer').dataset.tab === 'data' && /Data/.test(document.querySelector('#tabIntro').textContent) && !!document.getElementById('exportMd') && document.querySelector('#tabIntro').className.includes('ti-data')", 4000);
   note("the Data tab has its own look and tools", !!dataTab);
@@ -283,6 +324,8 @@ try {
   await js("document.querySelector('#tabs button[data-tab=\"look\"]').click(); document.querySelector('#swatches button[data-theme=\"daylight\"]').click(); true");
   const dayOk = await until("(() => { const v = getComputedStyle(document.documentElement).getPropertyValue('--a').trim().toLowerCase(); return document.documentElement.dataset.theme === 'daylight' && (v === '#8f4c1e' || v === 'rgb(143, 76, 30)') && document.querySelector('#drawer').dataset.tab === 'look' && document.querySelector('#tabIntro').className.includes('ti-look'); })()", 5000);
   note("Daylight is a warm, calm theme", !!dayOk, await js("document.documentElement.dataset.theme + ' ' + getComputedStyle(document.documentElement).getPropertyValue('--a')"));
+  const introIcon = await js("(() => { const el = document.querySelector('#tabIntro .ti-icon .ic'); if (!el) return null; const cs = getComputedStyle(el); return { cls: el.className, png: (cs.maskImage || cs.webkitMaskImage || '').includes('data:image/png;base64,iVBORw0KGgo') }; })()");
+  note("a settings tab intro shows its PNG icon", !!introIcon && introIcon.cls.includes('ic-look') && introIcon.png, JSON.stringify(introIcon));
   await js("document.querySelector('#swatches button[data-theme=\"midnight\"]').click(); true");
   await js("(() => { const o = document.querySelector('.brand .mini-orb'); for (let i = 0; i < 7; i++) o.click(); return true; })()");
   const lockOpen = await until("!document.querySelector('#devLock').hidden", 3000);
@@ -304,6 +347,33 @@ try {
   await js("document.querySelector('#closeSettings').click(); true");
   const shut2 = await until("!document.querySelector('#drawer').classList.contains('open')", 4000);
   note("Settings closes again", !!shut2);
+
+  // 21. The theme is ready before the first paint, and a new chat keeps it.
+  await js("document.querySelector('#settingsBtn').click(); true");
+  await until("document.querySelector('#drawer').classList.contains('open')", 5000);
+  await js("document.querySelector('#tabs button[data-tab=\"look\"]').click(); document.querySelector('#swatches button[data-theme=\"daylight\"]').click(); true");
+  const themeSaved = await until("(() => { const t = localStorage.getItem('rph_theme') || ''; return t.includes('daylight'); })()", 4000);
+  note("the chosen theme is saved for the next start", !!themeSaved, await js("localStorage.getItem('rph_theme')"));
+  await js("window.__beforeReload3 = 1; location.reload(); true");
+  const bootBack = await until("(() => !window.__beforeReload3 && !!document.querySelector('#input'))()", 20000);
+  const bootTheme = await js("[window.__raphThemeAtBoot, document.documentElement.dataset.theme]");
+  note("a reload paints the saved theme from the first moment", !!bootBack && !!bootTheme && bootTheme[0] === 'daylight' && bootTheme[1] === 'daylight', JSON.stringify(bootTheme));
+  const bootPrompt = await js("(() => { const r = document.querySelector('#recover'); return !r || r.hidden; })()");
+  note("no recovery prompt when no chat is saved", bootPrompt === true);
+  await js("window.__beforeReload4 = 1; document.querySelector('#clearBtn').click(); true");
+  const newBack = await until("(() => !window.__beforeReload4 && !!document.querySelector('#input'))()", 20000);
+  const newTheme = await js("[window.__raphThemeAtBoot, document.documentElement.dataset.theme]");
+  note("a new chat does not flash the old default theme", !!newBack && !!newTheme && newTheme[0] === 'daylight' && newTheme[1] === 'daylight', JSON.stringify(newTheme));
+  await js("document.querySelector('#settingsBtn').click(); true");
+  await until("document.querySelector('#drawer').classList.contains('open')", 5000);
+  await js("document.querySelector('#tabs button[data-tab=\"look\"]').click(); document.querySelector('#swatches button[data-theme=\"midnight\"]').click(); true");
+  await until("document.documentElement.dataset.theme === 'midnight'", 4000);
+  await js("document.querySelector('#closeSettings').click(); true");
+  await until("!document.querySelector('#drawer').classList.contains('open')", 4000);
+
+  // 22. No emoji or symbol glyphs are left in the app text or labels.
+  const leftover = await js("(() => { const cp = String.fromCodePoint; const re = new RegExp('[' + cp(0x1F000) + '-' + cp(0x1FAFF) + cp(0x2600) + '-' + cp(0x27BF) + cp(0x2318) + cp(0x23F1) + cp(0x25A4) + cp(0x25A6) + cp(0x25C8) + cp(0x25C9) + cp(0x25CF) + cp(0x25EB) + cp(0x25F7) + cp(0x21B5) + cp(0x21E9) + cp(0x2191) + cp(0x2193) + cp(0xFF0B) + ']', 'gu'); const copy = document.body.cloneNode(true); copy.querySelectorAll('script,style,noscript').forEach((x) => x.remove()); let txt = (copy.textContent || '') + ' ' + (document.title || ''); for (const el of document.body.querySelectorAll('*')) { if (el.tagName === 'SCRIPT' || el.tagName === 'STYLE') continue; txt += ' ' + [el.getAttribute('title'), el.getAttribute('aria-label'), el.getAttribute('placeholder')].join(' '); for (const p of ['::before', '::after']) { const c = getComputedStyle(el, p).content; if (c && c !== 'none' && c !== 'normal') txt += ' ' + c; } } return [...new Set(txt.match(re) || [])]; })()");
+  note("no emoji are left in the app", Array.isArray(leftover) && leftover.length === 0, (leftover || []).join(' '));
 
 } catch (e) {
   note("the page stayed usable", false, e.message);
