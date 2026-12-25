@@ -151,6 +151,46 @@ body.dev #devTab{display:block}
 #devLock .lockx{position:absolute;top:12px;right:12px;width:30px;height:30px;border-radius:9px;border:1px solid transparent;background:none;color:var(--dim);font-size:13px;line-height:1;cursor:pointer;transition:.16s}
 #devLock .lockx:hover{color:var(--text);border-color:#ffffff1c;background:#ffffff0a}
 #devLock #devMsg{color:var(--dim)}
+.swatches{flex-wrap:wrap}
+.swatches button.on{border-color:#fff;box-shadow:0 0 14px var(--c)}
+.user .bubble,.primary,#nav button.on,.tabs button.on,#devLock .lockrow button,.send,.qs-chip.on{color:var(--on)}
+#quickstart{margin-top:18px;display:flex;flex-direction:column;gap:10px;align-items:center;padding:14px 18px;background:var(--glass);border:1px solid var(--line);border-radius:18px;max-width:min(640px,92vw);box-shadow:0 10px 34px rgba(0,0,0,.22)}
+#quickstart[hidden]{display:none}
+.qs-row{display:flex;align-items:center;gap:10px;flex-wrap:wrap;justify-content:center}
+.qs-label{font:600 10px var(--disp);letter-spacing:.22em;text-transform:uppercase;color:var(--a);min-width:44px;text-align:right}
+#qsThemes{display:flex;gap:8px;flex-wrap:wrap;justify-content:center}
+#qsThemes button{width:22px;height:22px;border-radius:50%;border:2px solid transparent;background:radial-gradient(circle at 35% 30%,#fff,var(--c) 55%);cursor:pointer;padding:0}
+#qsThemes button.on{border-color:var(--text);box-shadow:0 0 10px var(--c)}
+#qsVoices{display:flex;gap:6px;flex-wrap:wrap;justify-content:center}
+.qs-chip{background:none;border:1px solid var(--line);border-radius:99px;padding:4px 12px;font-size:12px;cursor:pointer;color:var(--dim);transition:.16s}
+.qs-chip:hover{color:var(--text);border-color:var(--a)}
+.qs-chip.on{background:linear-gradient(135deg,var(--a),var(--b));border-color:transparent;font-weight:600}
+.qs-links{gap:14px;margin-top:2px}
+.qs-link{background:none;border:0;padding:2px 0;font-size:12px;color:var(--dim);text-decoration:underline;text-underline-offset:3px;cursor:pointer}
+.qs-link:hover{color:var(--a)}
+html[data-theme=daylight]{color-scheme:light}
+html[data-theme=daylight] body{background:#e2e9f1;color:#16212d}
+html[data-theme=daylight] #empty p{text-shadow:none}
+html[data-theme=daylight] #empty h1{text-shadow:0 0 24px color-mix(in srgb,var(--a) 25%,transparent)}
+html[data-theme=daylight] .gold{background:linear-gradient(180deg,var(--a),var(--b));-webkit-background-clip:text;background-clip:text;color:transparent}
+html[data-theme=daylight] .hud{color:rgba(22,33,45,.32);text-shadow:none}
+html[data-theme=daylight] #drawer{background:linear-gradient(180deg,rgba(250,252,255,.97),rgba(230,237,246,.97));box-shadow:-30px 0 80px rgba(30,45,70,.22)}
+html[data-theme=daylight] #drawer input:not([type=range]):not([type=checkbox]),html[data-theme=daylight] #drawer textarea,html[data-theme=daylight] #drawer select{background:rgba(255,255,255,.92);border-color:rgba(22,33,45,.16);color:#16212d}
+html[data-theme=daylight] #drawer label.check{border-color:rgba(22,33,45,.12);background:rgba(255,255,255,.6)}
+html[data-theme=daylight] #drawer .hint{color:#526274}
+html[data-theme=daylight] .bot .bubble{box-shadow:0 4px 18px rgba(30,45,70,.12)}
+html[data-theme=daylight] .bubble.err{color:#b42318;border-color:#e5484d}
+html[data-theme=daylight] .swatches button.on{border-color:#16212d;box-shadow:0 0 0 2px #fff,0 0 10px var(--c)}
+html[data-theme=daylight] #qsThemes button.on{border-color:#16212d}
+html[data-theme=daylight] .icon{color:#9a3412}
+html[data-theme=daylight] .drawer-actions button{background:rgba(255,255,255,.72)}
+html[data-theme=daylight] .chip{background:rgba(255,255,255,.78)}
+html[data-theme=daylight] .hint code{background:rgba(22,33,45,.08)}
+html[data-theme=daylight] #composer{box-shadow:0 6px 24px rgba(30,45,70,.12)}
+html[data-theme=daylight] textarea::placeholder,html[data-theme=daylight] input::placeholder{color:#7a8a9c}
+html[data-theme=daylight] #timers .timer{box-shadow:0 2px 10px rgba(30,45,70,.12)}
+html[data-theme=daylight] #quickstart{box-shadow:0 10px 30px rgba(30,45,70,.14)}
+html[data-theme=daylight] .whatsnew{color:#16212d}
 """
 
 # Email, calendar and news: the basics a helper should have. Mail and Calendar
@@ -164,6 +204,74 @@ def _gm_creds():
     if not email or r.returncode != 0: return None
     return email, r.stdout.rstrip('\n')
 
+def _gm_headers(raw):
+    import email as emaillib
+    from email.header import decode_header, make_header
+    m = emaillib.message_from_bytes(raw or b'')
+    subj = str(make_header(decode_header(m.get('Subject') or '(no subject)'))).strip() or '(no subject)'
+    frm = str(make_header(decode_header(m.get('From') or ''))).strip()
+    name = frm.split('<')[0].strip().strip('"') or frm
+    return subj, name, frm
+
+def _gm_body(raw):
+    import email as emaillib, html as _html
+    m = emaillib.message_from_bytes(raw or b'')
+    parts = []
+    if m.is_multipart():
+        for p in m.walk():
+            if p.get_content_type() == 'text/plain' and 'attachment' not in str(p.get('Content-Disposition') or ''):
+                try: parts.append(p.get_payload(decode=True).decode(p.get_content_charset() or 'utf-8', 'replace'))
+                except Exception: pass
+        if not parts:
+            for p in m.walk():
+                if p.get_content_type() == 'text/html':
+                    try: parts.append(p.get_payload(decode=True).decode(p.get_content_charset() or 'utf-8', 'replace')); break
+                    except Exception: pass
+    else:
+        try: parts.append(m.get_payload(decode=True).decode(m.get_content_charset() or 'utf-8', 'replace'))
+        except Exception: pass
+    txt = re.sub(r'<(script|style)\b.*?</\1>', ' ', ' '.join(parts), flags=re.S | re.I)
+    txt = re.sub(r'<[^>]+>', ' ', txt)
+    return re.sub(r'\s+', ' ', _html.unescape(txt)).strip()
+
+def _gm_err(e):
+    s = str(e)
+    if re.search(r'535|authentication|credentials|Username and Password not accepted', s, re.I):
+        return 'Gmail did not accept the saved login. Make a new app password in your Google account, then save it under Settings, Apps, Gmail.'
+    if re.search(r'timed? ?out|timeout|getaddrinfo|Name or service|nodename', s, re.I):
+        return "I couldn't reach Gmail. Check your internet connection."
+    return s[:120]
+
+def _gm_headers(raw):
+    import email as emaillib
+    from email.header import decode_header, make_header
+    m = emaillib.message_from_bytes(raw or b'')
+    subj = str(make_header(decode_header(m.get('Subject') or '(no subject)'))).strip() or '(no subject)'
+    frm = str(make_header(decode_header(m.get('From') or ''))).strip()
+    name = frm.split('<')[0].strip().strip('"') or frm
+    return subj, name, frm
+
+def _gm_body(raw):
+    import email as emaillib, html as _html
+    m = emaillib.message_from_bytes(raw or b'')
+    parts = []
+    if m.is_multipart():
+        for p in m.walk():
+            if p.get_content_type() == 'text/plain' and 'attachment' not in str(p.get('Content-Disposition') or ''):
+                try: parts.append(p.get_payload(decode=True).decode(p.get_content_charset() or 'utf-8', 'replace'))
+                except Exception: pass
+        if not parts:
+            for p in m.walk():
+                if p.get_content_type() == 'text/html':
+                    try: parts.append(p.get_payload(decode=True).decode(p.get_content_charset() or 'utf-8', 'replace')); break
+                    except Exception: pass
+    else:
+        try: parts.append(m.get_payload(decode=True).decode(m.get_content_charset() or 'utf-8', 'replace'))
+        except Exception: pass
+    txt = re.sub(r'<(script|style)\b.*?</\1>', ' ', ' '.join(parts), flags=re.S | re.I)
+    txt = re.sub(r'<[^>]+>', ' ', txt)
+    return re.sub(r'\s+', ' ', _html.unescape(txt)).strip()
+
 def t_gmail_status(a):
     c = _gm_creds()
     return R(True, '', {'email': c[0] if c else None})
@@ -176,7 +284,7 @@ def t_gmail_save(a):
         import smtplib, ssl
         with smtplib.SMTP_SSL('smtp.gmail.com', 465, timeout=20, context=ssl.create_default_context()) as s:
             s.login(email, pw)
-    except Exception as e: return R(False, 'Gmail did not accept that address and app password. Check both and try again. (' + str(e)[:90] + ')')
+    except Exception as e: return R(False, 'Gmail did not accept that address and app password. Check both and try again. (' + _gm_err(e) + ')')
     r = subprocess.run(['security', 'add-generic-password', '-a', 'raphael', '-s', 'raphael-gmail', '-w', pw, '-U'], capture_output=True, text=True)
     if r.returncode != 0: return R(False, "I couldn't save it to the Keychain: " + (r.stderr.strip() or 'unknown error'))
     os.makedirs(os.path.dirname(GM_EMAIL), exist_ok=True); open(GM_EMAIL, 'w').write(email); os.chmod(GM_EMAIL, 0o600)
@@ -189,7 +297,7 @@ def t_gmail_clear(a):
     return R(True, 'Forgot the saved Gmail login.')
 
 def t_email_send(a):
-    to = str(a.get('to') or '').strip(); subject = str(a.get('subject') or '').strip(); body = str(a.get('body') or '').strip()
+    to = str(a.get('to') or '').strip().replace(',', ''); subject = str(a.get('subject') or '').strip(); body = str(a.get('body') or '').strip()
     if not re.match(r'^[^@\s]+@[^@\s]+\.[^@\s]+$', to): return R(False, 'I need an email address. Try: email sam@example.com about the trip.')
     if not body: return R(False, 'I need the text of the email.')
     c = _gm_creds()
@@ -202,7 +310,7 @@ def t_email_send(a):
         m.set_content(body)
         with smtplib.SMTP_SSL('smtp.gmail.com', 465, timeout=25, context=ssl.create_default_context()) as s:
             s.login(c[0], c[1]); s.send_message(m)
-    except Exception as e: return R(False, "Gmail did not send it: " + str(e)[:110])
+    except Exception as e: return R(False, "Gmail did not send it: " + _gm_err(e))
     return R(True, 'Sent to %s%s.' % (to, (': ' + subject) if subject else ''))
 
 def _osascript_error(e, app):
@@ -211,28 +319,62 @@ def _osascript_error(e, app):
     return "I couldn't reach %s: %s" % (app, (e[:140] or 'unknown error'))
 
 def t_email_inbox(a):
+    q = str(a.get('query') or '').strip()
     c = _gm_creds()
     if c:
         try:
-            import imaplib, email as emaillib
-            from email.header import decode_header, make_header
+            import imaplib
             M = imaplib.IMAP4_SSL('imap.gmail.com', 993, timeout=20); M.login(c[0], c[1]); M.select('INBOX')
-            typ, data = M.search(None, 'UNSEEN'); ids = data[0].split()[-8:]
-            subs = []
-            for i in reversed(ids):
-                typ, d = M.fetch(i, '(BODY.PEEK[HEADER.FIELDS (SUBJECT)])')
+            if q:
+                raw_q = ('from:' + q) if re.match(r'^[^@\s]+@[^@\s]+\.[^@\s]+$', q) else q
+                typ, data = M.search(None, 'X-GM-RAW', '"%s"' % raw_q.replace('"', ''))
+            else:
+                typ, data = M.search(None, 'UNSEEN')
+            all_ids = data[0].split() if data and data[0] else []
+            rows = []
+            for i in reversed(all_ids[-8:]):
+                typ, d = M.fetch(i, '(BODY.PEEK[HEADER.FIELDS (SUBJECT FROM)])')
                 raw = d[0][1] if d and d[0] else b''
-                subj = str(make_header(decode_header(emaillib.message_from_bytes(raw).get('Subject') or '(no subject)'))).strip()
-                subs.append(subj or '(no subject)')
+                subj, name, frm = _gm_headers(raw)
+                rows.append((subj, name))
             M.logout()
-            if not subs: return R(True, 'No unread Gmail in your inbox.', True)
-            return R(True, 'You have %d unread Gmail%s. Latest: %s' % (len(subs), '' if len(subs) == 1 else 's', '; '.join(subs[:5])), True)
-        except Exception as e: return R(False, 'Gmail did not answer: ' + str(e)[:100])
+            if q:
+                if not rows: return R(True, 'No Gmail matches "%s".' % q[:60], True)
+                shown = ['%s — %s' % (s, n) if n else s for s, n in rows[:6]]
+                return R(True, '%d Gmail match%s for "%s". Latest: %s' % (len(all_ids), '' if len(all_ids) == 1 else 'es', q[:60], '; '.join(shown)), True)
+            if not rows: return R(True, 'No unread Gmail in your inbox.', True)
+            shown = ['%s — %s' % (s, n) if n else s for s, n in rows[:5]]
+            return R(True, 'You have %d unread Gmail%s. Latest: %s' % (len(all_ids), '' if len(all_ids) == 1 else 's', '; '.join(shown)), True)
+        except Exception as e: return R(False, 'Gmail did not answer: ' + _gm_err(e))
+    if q: return R(False, 'Email search needs your Gmail login. Add it under Settings, Apps, Gmail, with a Google app password.')
     r = sh(['osascript', '-e', 'tell application "Mail"\nset text item delimiters to linefeed\nset subs to (subject of messages of inbox whose read status is false)\nreturn subs as text\nend tell'], 25)
     if r.returncode != 0: return R(False, _osascript_error((r.stderr or '').strip(), 'Mail'))
     subs = [x.strip() for x in r.stdout.strip().splitlines() if x.strip()]
     if not subs: return R(True, 'No unread email in your inbox.', True)
     return R(True, 'You have %d unread email%s. Latest: %s' % (len(subs), '' if len(subs) == 1 else 's', '; '.join(subs[:5])), True)
+
+def t_email_read(a):
+    q = str(a.get('query') or '').strip()
+    if not q: return R(False, 'Which email should I read? Try: read the email from Sam.')
+    c = _gm_creds()
+    if not c: return R(False, 'Reading Gmail needs your Gmail login. Add it under Settings, Apps, Gmail, with a Google app password.')
+    try:
+        import imaplib
+        M = imaplib.IMAP4_SSL('imap.gmail.com', 993, timeout=20); M.login(c[0], c[1]); M.select('INBOX')
+        raw_q = ('from:' + q) if re.match(r'^[^@\s]+@[^@\s]+\.[^@\s]+$', q) else q
+        typ, data = M.search(None, 'X-GM-RAW', '"%s"' % raw_q.replace('"', ''))
+        all_ids = data[0].split() if data and data[0] else []
+        if not all_ids: M.logout(); return R(False, 'I could not find an email matching "%s".' % q[:60])
+        typ, d = M.fetch(all_ids[-1], '(BODY.PEEK[])')
+        raw = b''
+        for part in (d or []):
+            if isinstance(part, tuple) and len(part) > 1: raw = part[1]; break
+        M.logout()
+        subj, name, frm = _gm_headers(raw)
+        text = _gm_body(raw)
+        if len(text) > 700: text = text[:700].rsplit(' ', 1)[0] + '…'
+        return R(True, 'From %s — %s%s' % (name or frm or 'someone', subj, (': ' + text) if text else ' (no text)'), True)
+    except Exception as e: return R(False, 'Gmail did not answer: ' + _gm_err(e))
 
 def t_calendar(a):
     script = 'set out to ""\nset d to current date\nset startD to d - (time of d)\nset endD to startD + 86400\ntell application "Calendar"\nrepeat with c in calendars\nrepeat with e in (every event of c whose start date is greater than or equal to startD and start date is less than endD)\nset out to out & (time string of (start date of e)) & " " & (summary of e) & linefeed\nend repeat\nend repeat\nend tell\nreturn out'
@@ -271,6 +413,79 @@ def t_news(a):
         json.dump((seen + pick)[-20:], open(seen_path, 'w'))   # remember the whole feed, so the cycle is 20 stories
     except Exception: pass
     return R(True, 'Top world news: ' + '; '.join(pick) + '.', True)
+
+_UPDATE_HOSTS = ('github.com', 'objects.githubusercontent.com', 'raphael-host.onrender.com')
+
+def _update_dest(url, version):
+    u = urllib.parse.urlparse(url)
+    ok = u.scheme == 'https' and (u.hostname or '').lower() in _UPDATE_HOSTS
+    if not ok: return None, "That download address is not one I trust."
+    ext = '.exe' if u.path.lower().endswith('.exe') else '.dmg'
+    safe = re.sub(r'[^0-9A-Za-z._-]', '', version)[:24] or 'new'
+    d = os.path.join(os.path.expanduser('~'), 'Downloads'); os.makedirs(d, exist_ok=True)
+    return os.path.join(d, 'Raphael-' + safe + ext), None
+
+def _update_fetch(url, dest):
+    req = urllib.request.Request(url, headers={'User-Agent': 'raphael-update/1.0'})
+    with urllib.request.urlopen(req, timeout=60) as r, open(dest + '.part', 'wb') as f:
+        n = 0
+        while True:
+            b = r.read(1 << 20)
+            if not b: break
+            n += len(b)
+            if n > 300 * 1024 * 1024: raise RuntimeError('The update file is too large.')
+            f.write(b)
+    os.replace(dest + '.part', dest)
+
+def _app_bundle():
+    if not getattr(sys, 'frozen', False): return ''
+    p = os.path.abspath(sys.executable)
+    for _ in range(3): p = os.path.dirname(p)
+    return p if p.endswith('.app') and os.path.isdir(p) else ''
+
+def _install_dmg(dmg, bundle):
+    mnt = tempfile.mkdtemp(prefix='raphael-update-')
+    old = ''
+    try:
+        if sh(['hdiutil', 'attach', '-nobrowse', '-noautoopen', '-mountpoint', mnt, dmg], 60).returncode != 0: return False
+        apps = [x for x in os.listdir(mnt) if x.endswith('.app')]
+        if not apps: return False
+        new = bundle + '.new'
+        shutil.rmtree(new, ignore_errors=True)
+        if sh(['ditto', os.path.join(mnt, apps[0]), new], 180).returncode != 0 or not os.path.isdir(new):
+            shutil.rmtree(new, ignore_errors=True); return False
+        old = bundle + '.old'
+        shutil.rmtree(old, ignore_errors=True)
+        os.rename(bundle, old); os.rename(new, bundle)
+        return True
+    except Exception:
+        return False
+    finally:
+        sh(['hdiutil', 'detach', mnt, '-force'], 30); shutil.rmtree(mnt, ignore_errors=True)
+        if old and os.path.isdir(old):
+            if not os.path.isdir(bundle) and os.path.isdir(old + '.new'):
+                try: os.rename(old + '.new', bundle)
+                except OSError: pass
+            shutil.rmtree(old, ignore_errors=True)
+
+def t_update_install(a):
+    url = str(a.get('url') or '').strip(); version = str(a.get('version') or '').strip()
+    dest, err = _update_dest(url, version)
+    if not dest: return R(False, err)
+    try: _update_fetch(url, dest)
+    except Exception as e: return R(False, 'The download failed: ' + str(e)[:120])
+    if sys.platform == 'darwin':
+        bundle, is_dmg = _app_bundle(), dest.lower().endswith('.dmg')
+        if bundle and is_dmg and _install_dmg(dest, bundle):
+            def relaunch():
+                try: subprocess.Popen(['open', '-n', bundle])
+                finally: os._exit(0)
+            threading.Timer(1.8, relaunch).start()
+            return R(True, 'Updated to %s. Raphael is restarting now.' % (version or 'the new version'))
+        subprocess.Popen(['open', dest])
+        return R(True, 'Downloaded to Downloads and opened the disk image. Drag Raphael into Applications to finish.')
+    subprocess.Popen(['open', '-R', dest])
+    return R(True, 'Downloaded to Downloads.')
 
 TOOLS = {k[2:]: v for k, v in globals().items() if k.startswith('t_')}"""
 
@@ -318,23 +533,21 @@ def t_open_app(a):
 NEW_TOOLS_JS = r"""  crunchy_recommend: { desc: "Suggest anime from Crunchyroll's own For You and popular rows (runs in a hidden browser window)", args: [], fn: () => crunchyRecommend() },
   send_email: { desc: "Send an email through the user's Gmail after they say yes; to is an address, subject and body are text", args: ['to', 'subject', 'body'], fn: ({ to, subject, body }) => {
     to = String(to || '').trim(); subject = String(subject || '').trim(); body = String(body || '').trim();
-    if (PLAT !== 'darwin') return bad('Email works on Mac only for now.');
     if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(to)) return bad('I need an email address. Try: email sam@example.com about the trip.');
     if (!body) return bad('I need the text of the email.');
     emailPending = { to, subject, body, at: Date.now() };
     return ok(`Send this email?\nTo: ${to}\nSubject: ${subject || '(none)'}\n\n${body}\n\nReply yes to send it, or no to cancel. Any other message cancels it.`, true);
   } },
-  read_inbox: { desc: "Read the subjects of unread email in the user's Gmail, or their Mail app", args: [], fn: () => PLAT !== 'darwin' ? bad('Reading the inbox works on Mac only for now.') : nat('email_inbox', {}, true) },
-  calendar_today: { desc: "List the user's calendar events for today", args: [], fn: () => PLAT !== 'darwin' ? bad('The calendar works on Mac only for now.') : nat('calendar', {}, true) },
-  news: { desc: 'Top world news headlines', args: [], fn: () => PLAT !== 'darwin' ? bad('The news works on Mac only for now.') : nat('news', {}, true) },
+  read_inbox: { desc: "List unread Gmail subjects and senders, or search Gmail for a sender, subject or word (query is optional text)", args: ['query'], fn: ({ query }) => nat('email_inbox', query && String(query).trim() ? { query: String(query).trim() } : {}, true) },
+  read_email: { desc: "Read the newest Gmail message that matches a sender, subject or word; query is text", args: ['query'], fn: ({ query }) => nat('email_read', { query: String(query || '').trim() }, true) },
+  calendar_today: { desc: "List the user's calendar events for today", args: [], fn: () => nat('calendar', {}, true) },
+  news: { desc: 'Top world news headlines', args: [], fn: () => nat('news', {}, true) },
   help: { desc: 'List what Raphael can do', args: [], fn: async () => helpText() },"""
 
 HELP_TEXT = r"""function helpText() {
-  const extra = PLAT === 'darwin' ? ' Email: send a message after I read it back, read unread Gmail. Calendar: what is on today. Web: news.' : '';
-  return ok('Here are a few things I can do. Apps: open Chrome, close Slack, search the web. System: volume, brightness, battery, memory, sleep, lock. Files: find a file, tidy Downloads, screenshot, clipboard. Time: timers, reminders, schedule. Web: weather, YouTube.' + extra + ' Music: play, pause, next. Notes: take a note, remember a fact. Crunchyroll: new episodes, what to watch. Steam: launch a game. Say the words, or type them below.', true);
+  return ok('Here are a few things I can do. Apps: open Chrome, close Slack, search the web. System: volume, brightness, battery, memory, sleep, lock. Files: find a file, tidy Downloads, screenshot, clipboard. Time: timers, reminders, schedule. Web: weather, YouTube, top news. Calendar: what is on today. Gmail: read unread mail, search your inbox, read a message, send one after I read it back. Music: play, pause, next. Notes: take a note, remember a fact. Crunchyroll: new episodes, what to watch. Steam: launch a game. Game bot: play Geometry Dash, stop playing Geometry Dash. Settings: pick a theme and a voice. Say the words, or type them below.', true);
 }
 window.__raphPlat = PLAT;
-if (PLAT !== 'darwin') setTimeout(() => document.querySelectorAll('.chip').forEach((b) => { if (/calendar|news/i.test(b.textContent)) b.remove(); }), 0);
 """
 
 # Crunchyroll "for you": read the site's own recommendation rows in the same
@@ -363,6 +576,12 @@ CR_REC_FN = r"""async function crunchyRecommend() {
 # Instant commands for the new services. They work with the local brain off.
 PARSER_NEW = r"""  if (/^(?:what can you do|help|commands|what do you do|list your (?:skills|features))$/i.test(s)) return [{ tool: 'help', args: {} }];
   if (/^(?:read|check|any|show|what(?:'s| is) in)\s+(?:my\s+)?(?:e-?mail|inbox|mail)(?:\s+(?:for me|now))?$/i.test(s) || /^any new (?:e-?mail|mail)$/i.test(s)) return [{ tool: 'read_inbox', args: {} }];
+  if ((m = s.match(/^(?:read|open|show|check)\s+(?:me\s+)?(?:the\s+)?(?:e-?mail|message|mail)\s+(?:from|about|with\s+subject|titled|saying)\s+(.+)$/i))) return [{ tool: 'read_email', args: { query: m[1].trim() } }];
+  if ((m = s.match(/^(?:find|search|look\s+in|look\s+through|check)\s+(?:my\s+)?(?:e-?mail|inbox|gmail|mail)(?:\s+for)?\s+(.+)$/i))) return [{ tool: 'read_inbox', args: { query: m[1].trim() } }];
+  if ((m = s.match(/^(?:any|show|read|check|see)?\s*(?:new\s+)?(?:e-?mails?|mail|messages)\s+from\s+(.+)$/i))) return [{ tool: 'read_inbox', args: { query: 'from:' + m[1].trim() } }];
+  if (/^(?:open|go\s+to|launch)\s+(?:the\s+)?crunchyroll(?:\s+(?:website|site|page))?$/i.test(s)) return [{ tool: 'open_url', args: { url: 'https://www.crunchyroll.com/' } }];
+  if (/^(?:open|go\s+to|launch|check)\s+(?:my\s+)?gmail(?:\s+inbox|\s+mail)?$/i.test(s)) return [{ tool: 'open_url', args: { url: 'https://mail.google.com/' } }];
+  if ((m = s.match(/^jump\s+(more\s+sensitive|less\s+sensitive|sensitive|careful)$/i))) return [{ tool: 'gd_tune', args: { direction: m[1].toLowerCase() } }];
   if ((m = s.match(/^(?:send\s+(?:an?\s+)?e-?mail\s+(?:to\s+)?|e-?mail\s+(?:to\s+)?)([^@\s]+@[^@\s]+\.[^@\s]+)(.*)$/i))) {
     const rest = String(m[2] || '').trim();
     const sb = rest.match(/^(?:with\s+)?subject\s+(.+?)(?=\s+(?:and\s+)?body\b|$)/i);
@@ -446,11 +665,9 @@ const ghLatest = async () => {
     const j = await r.json();
     const v = String((j && j.tag_name) || '').replace(/^v/i, '').trim();
     if (!v) return null;
-    const dl = (ext) => {
-      const a = ((j && j.assets) || []).find((x) => String((x && x.name) || '').toLowerCase().endsWith(ext));
-      return a && a.browser_download_url ? a.browser_download_url : 'https://github.com/' + UPDATE_REPO + '/releases/latest/download/Raphael' + ext;
-    };
-    return { version: v, page: (j && j.html_url) || 'https://github.com/' + UPDATE_REPO + '/releases/latest', mac: dl('.dmg'), win: dl('.exe') };
+    const pick = (re) => { const a = ((j && j.assets) || []).find((x) => re.test(String((x && x.name) || ''))); return a && a.browser_download_url ? a.browser_download_url : ''; };
+    const dl = (name) => 'https://github.com/' + UPDATE_REPO + '/releases/latest/download/' + name;
+    return { version: v, page: (j && j.html_url) || 'https://github.com/' + UPDATE_REPO + '/releases/latest', mac: pick(/\.dmg$/i) || dl('Raphael.dmg'), win: pick(/^raphael\.exe$/i) || pick(/\.exe$/i) || dl('Raphael.exe'), win_setup: pick(/setup.*\.exe$/i) };
   } catch (e) { return null; }
 };
 const updateCheck = async (quiet) => {
@@ -471,24 +688,44 @@ const updateCheck = async (quiet) => {
   const latest = String((j && j.version) || '').trim();
   if (!latest) return { text: 'The update file has no version yet.', error: true };
   if (!vNewer(latest, APP_VERSION)) return { text: 'You have the newest version (' + APP_VERSION + ').' };
+  const file = String((PLAT === 'darwin' ? j.mac : (j.win_setup || j.win)) || j.mac || j.win || '');
   const link = String(j.page || (PLAT === 'darwin' ? j.mac : j.win) || j.mac || j.win || '');
   if (quiet) { try { addMsg('bot', notice('A new version of Raphael is ready: ' + latest + '. Open Settings, General, then Check for updates.')); } catch (e) {} }
-  return { text: 'Version ' + latest + ' is ready. You have ' + APP_VERSION + '.', link, latest };
+  return { text: 'Version ' + latest + ' is ready. You have ' + APP_VERSION + '.', link, latest, file, notes: String((j && j.notes) || '') };
 };
 try { const seen = Number(ls.get('updateAt') || 0); if (Date.now() - seen > 86400000) setTimeout(() => updateCheck(true), 6000); } catch (e) {}
 """
 
 UPDATE_UI = r"""    <div class="drawer-actions"><button id="updateBtn" class="ghost">Check for updates</button><span class="hint" id="verNow"></span></div>
-    <p class="hint" id="updateOut"></p>"""
+    <p class="hint" id="updateOut"></p>
+    <div id="installWrap" hidden><div class="drawer-actions"><button id="installBtn">Download and install</button></div></div>
+    <h3 class="sub">Game bot</h3>
+    <p class="hint">Geometry Dash: park your mouse on the front edge of the cube. Raphael taps jump for you. In Advanced, say “jump earlier”, “jump later”, “jump more sensitive” or “jump less sensitive” to tune it.</p>
+    <div class="drawer-actions"><button id="gdPlayBtn" class="ghost">Play Geometry Dash</button><button id="gdStopBtn" class="ghost">Stop playing</button></div>
+    <p class="hint" id="gdOut"></p>"""
 
-DRAWER_HANDLERS = r"""const upOut = $('updateOut'), upNow = $('verNow');
+DRAWER_HANDLERS = r"""const upOut = $('updateOut'), upNow = $('verNow'), upWrap = $('installWrap'), upBtn = $('installBtn');
 if (upNow && api.appVersion) upNow.textContent = 'Version ' + api.appVersion + '.';
 if ($('updateBtn')) $('updateBtn').onclick = async () => {
-  upOut.textContent = 'Checking…';
+  upOut.textContent = 'Checking…'; if (upWrap) upWrap.hidden = true;
   const r = await api.updateCheck(false);
   upOut.textContent = r.text || '';
+  if (r.latest && r.file && upWrap && upBtn) {
+    upWrap.hidden = false;
+    upBtn.disabled = false;
+    upBtn.textContent = 'Download and install ' + r.latest;
+    upBtn.onclick = async () => {
+      upBtn.disabled = true; upOut.textContent = 'Downloading Raphael ' + r.latest + '…';
+      const res = await api.installUpdate({ url: r.file, version: r.latest });
+      upOut.textContent = res.text || (res.ok ? 'Done.' : 'The update did not finish.');
+      if (!res.ok) upBtn.disabled = false;
+    };
+  }
   if (r.link) { const a = document.createElement('a'); a.href = r.link; a.target = '_blank'; a.rel = 'noopener'; a.textContent = ' Open the download page.'; upOut.append(a); }
 };
+const gdSay = (r) => ((r && r.replies) || []).map((x) => x.text).join(' ') || '';
+if ($('gdPlayBtn')) $('gdPlayBtn').onclick = async () => { $('gdOut').textContent = 'Getting ready…'; const r = await api.send({ text: 'play geometry dash', history: [] }); $('gdOut').textContent = gdSay(r); };
+if ($('gdStopBtn')) $('gdStopBtn').onclick = async () => { const r = await api.send({ text: 'stop playing geometry dash', history: [] }); $('gdOut').textContent = gdSay(r); };
 """
 
 DEVICE_UI = r"""    <h3 class="sub">This device</h3>
@@ -551,6 +788,346 @@ DEVICE_NOTICE = r"""try {
   }
 } catch (e) {}
 """
+
+WELCOME_JS = r"""const THEMES = {
+  midnight: { name: 'Midnight Gold', a: '#f0c860' }, sakura: { name: 'Sakura', a: '#ffb7d5' }, ember: { name: 'Ember', a: '#ffb26b' }, amethyst: { name: 'Amethyst', a: '#c9a6ff' },
+  ocean: { name: 'Ocean', a: '#7fd6ff' }, matcha: { name: 'Matcha', a: '#c7e77a' }, graphite: { name: 'Graphite', a: '#e6e9ee' }, daylight: { name: 'Daylight', a: '#c2410c' },
+};
+const THEME_OLD = { gold: 'midnight', teal: 'matcha', azure: 'ocean', rose: 'sakura' };
+const curTheme = () => (S && THEMES[S.theme]) ? S.theme : (THEME_OLD[S && S.accent] || 'midnight');
+function saveChat() { try { localStorage.setItem('rph_chat', JSON.stringify(chatHist.slice(-40))); } catch (e) {} }
+function restoreChat() {
+  try {
+    const h = JSON.parse(localStorage.getItem('rph_chat') || '[]');
+    if (!Array.isArray(h)) return;
+    for (const m of h.slice(-40)) if (m && (m.role === 'user' || m.role === 'assistant') && m.content) addMsg(m.role === 'user' ? 'user' : 'bot', String(m.content));
+  } catch (e) {}
+}
+function renderQuickstart() {
+  const qs = $('quickstart'); if (!qs) return;
+  if (S.welcomed || !$('empty')) { qs.hidden = true; return; }
+  qs.hidden = false;
+  const th = $('qsThemes');
+  if (th && !th.dataset.ready) {
+    th.dataset.ready = '1';
+    th.innerHTML = Object.keys(THEMES).map((k) => `<button type="button" data-theme="${k}" title="${THEMES[k].name}" style="--c:${THEMES[k].a}"></button>`).join('');
+    th.querySelectorAll('button').forEach((b) => (b.onclick = async () => { fill(await api.setSettings({ theme: b.dataset.theme })); renderQuickstart(); }));
+  }
+  const vs = $('qsVoices');
+  if (vs && !vs.dataset.ready) {
+    vs.dataset.ready = '1';
+    const keys = ['system', 'shonen', 'tsundere', 'kuudere', 'genki', 'mentor', 'mystic'];
+    vs.innerHTML = keys.map((k) => `<button type="button" class="qs-chip" data-cast="${k}">${k === 'system' ? 'System' : CASTS[k].name.split(' ')[0]}</button>`).join('');
+    vs.querySelectorAll('button').forEach((b) => (b.onclick = async () => { fill(await api.setSettings({ voiceCast: b.dataset.cast })); previewVoice(); renderQuickstart(); }));
+  }
+  const qg = $('qsGmail'); if (qg) qg.onclick = () => { openSettings(true); const tb = document.querySelector('#tabs button[data-tab="apps"]'); if (tb) tb.click(); };
+  const qc = $('qsCrunchy'); if (qc) qc.onclick = () => { openSettings(true); const tb = document.querySelector('#tabs button[data-tab="apps"]'); if (tb) tb.click(); };
+  const qd = $('qsDone'); if (qd) qd.onclick = async () => { fill(await api.setSettings({ welcomed: true })); qs.hidden = true; };
+  th.querySelectorAll('button').forEach((b) => b.classList.toggle('on', b.dataset.theme === curTheme()));
+  vs.querySelectorAll('button').forEach((b) => b.classList.toggle('on', b.dataset.cast === (CASTS[S.voiceCast] ? S.voiceCast : 'system')));
+}
+if ($('voiceTest')) $('voiceTest').onclick = () => previewVoice();
+"""
+
+VOICE_JS = r"""const CASTS = {
+  system: { name: 'System default', rate: 1, pitch: 1, sample: '', voices: [] },
+  shonen: { name: 'Shonen Hero', rate: 1.08, pitch: 1.12, sample: "All right! Let's do this. I won't lose, not today!", voices: ['Daniel', 'Alex', 'Fred', 'Google UK English Male', 'Aaron', 'Arthur'] },
+  tsundere: { name: 'Tsundere Rival', rate: 1.05, pitch: 1.3, sample: "Hmph. It's not like I made this for you or anything. Don't get the wrong idea.", voices: ['Samantha', 'Karen', 'Moira', 'Victoria', 'Zira', 'Jenny'] },
+  kuudere: { name: 'Kuudere Ace', rate: 0.94, pitch: 0.98, sample: 'Calm down. I already solved it. Stay behind me.', voices: ['Samantha', 'Ava', 'Serena', 'Allison', 'Zira', 'Sonia'] },
+  genki: { name: 'Genki Friend', rate: 1.16, pitch: 1.4, sample: "Yay! That sounds amazing! Let's go right now!", voices: ['Samantha', 'Zira', 'Karen', 'Jenny', 'Ava', 'Moira'] },
+  mentor: { name: 'Veteran Mentor', rate: 0.9, pitch: 0.86, sample: 'Listen well. Strength is not loud. Breathe, and take your time.', voices: ['Daniel', 'Alex', 'Fred', 'Google UK English Male', 'Aaron', 'Arthur', 'Rishi'] },
+  mystic: { name: 'Spirit Sage', rate: 0.84, pitch: 0.78, sample: 'The threads of fate are restless tonight. I have seen what comes next.', voices: ['Daniel', 'Alex', 'Rishi', 'Arthur', 'Fred', 'Oliver'] },
+  rival: { name: 'Cool Rival', rate: 0.96, pitch: 0.9, sample: 'You are still holding back. Show me something worth remembering.', voices: ['Aaron', 'Daniel', 'Alex', 'Google UK English Male', 'Fred', 'Arthur'] },
+  ninja: { name: 'Shadow Ninja', rate: 1, pitch: 0.92, sample: 'Quiet. Move like the wind. The mission starts now.', voices: ['Daniel', 'Aaron', 'Alex', 'Rishi', 'Fred', 'Google UK English Male'] },
+  mecha: { name: 'Mecha Pilot', rate: 0.92, pitch: 0.8, sample: 'Main cannon charged. Target locked. Launching now.', voices: ['Alex', 'Fred', 'Daniel', 'Google UK English Male', 'Rishi', 'Aaron'] },
+};
+function castVoice() {
+  const vs = speechSynthesis.getVoices(), c = CASTS[(S && S.voiceCast) || 'system'] || CASTS.system;
+  const pick = (name) => { const n = String(name).toLowerCase(); return vs.find((v) => v.name.toLowerCase() === n) || vs.find((v) => v.name.toLowerCase().startsWith(n + ' ') || v.name.toLowerCase().startsWith(n + '(')); };
+  for (const n of [S && S.voiceName].concat(c.voices || [])) { if (!n) continue; const v = pick(n); if (v) return v; }
+  return vs.find((v) => v.default) || null;
+}
+function syncCast() {
+  const c = CASTS[(S && S.voiceCast) || 'system'] || CASTS.system, h = $('castHint');
+  if (!h) return;
+  if (c === CASTS.system) { h.textContent = 'Pick a cast to give Raphael a character voice. Each cast changes pitch and speed and picks the best matching voice on this device.'; return; }
+  const v = castVoice();
+  h.textContent = '“' + c.sample + '” ' + (v ? 'Uses ' + v.name + ' on this device.' : 'No matching voice was found here, so the default voice is used.');
+}
+function fillVoices() {
+  const sel = $('voiceSel'), cast = $('voiceCast'), vs = speechSynthesis.getVoices();
+  if (sel) { sel.innerHTML = '<option value="">Best for the chosen cast (automatic)</option>' + vs.map((v) => `<option value="${String(v.name).replace(/"/g, '&quot;')}">${v.name}</option>`).join(''); sel.value = (S && S.voiceName) || ''; }
+  if (cast) { cast.innerHTML = Object.keys(CASTS).map((k) => `<option value="${k}">${CASTS[k].name}</option>`).join(''); cast.value = S && CASTS[S.voiceCast] ? S.voiceCast : 'system'; }
+  syncCast();
+}
+speechSynthesis.onvoiceschanged = fillVoices;
+function speak(text, force) {
+  if (!text) return;
+  const c = CASTS[(S && S.voiceCast) || 'system'] || CASTS.system;
+  const u = new SpeechSynthesisUtterance(text.replace(/[*_`#]/g, ''));
+  const v = castVoice(); if (v) { u.voice = v; if (v.lang) u.lang = v.lang; }
+  if (c !== CASTS.system || force) { u.rate = c.rate; u.pitch = c.pitch; }
+  u.onend = () => (quietUntil = Date.now() + 800);
+  speechSynthesis.cancel(); speechSynthesis.speak(u);
+}
+function previewVoice() { const c = CASTS[(S && S.voiceCast) || 'system'] || CASTS.system; speak(c.sample || "Hi, I'm Raphael. This is how I sound.", true); }
+"""
+
+WIN_MAIL = r"""$script:MailDir = Join-Path $env:LOCALAPPDATA 'Raphael'
+$script:MailFile = Join-Path $script:MailDir 'gmail-login.json'
+function Gm-Plain($s) { try { return (New-Object System.Net.NetworkCredential('', (ConvertTo-SecureString ([string]$s)))).Password } catch { return '' } }
+function Gm-Remember($email, $pw) {
+  New-Item -ItemType Directory -Force $script:MailDir | Out-Null
+  $enc = ConvertFrom-SecureString (ConvertTo-SecureString ([string]$pw) -AsPlainText -Force)
+  (@{ email = [string]$email; pw = $enc } | ConvertTo-Json -Compress) | Set-Content -Path $script:MailFile -Encoding UTF8
+}
+function Gm-Cred {
+  if (-not (Test-Path $script:MailFile)) { return $null }
+  try { $l = Get-Content -Raw -Path $script:MailFile -Encoding UTF8 | ConvertFrom-Json } catch { return $null }
+  if (-not $l -or -not $l.email -or -not $l.pw) { return $null }
+  $pw = Gm-Plain $l.pw
+  if (-not $pw) { return $null }
+  return @{ email = [string]$l.email; pw = $pw }
+}
+function Gm-Why($e) {
+  $m = [string]$e
+  if ($m -match '535|5\.7\.8|Invalid credentials|AUTHENTICATIONFAILED|authentication') { return 'Gmail did not accept the saved login. Make a new app password in your Google account, then save it under Settings, Apps, Gmail.' }
+  if ($m -match 'timed out|timeout|No such host|refused|unreachable|active refusal') { return "I couldn't reach Gmail. Check your internet connection." }
+  return ($m -replace '\s+', ' ')
+}
+function Gm-Open {
+  $tcp = New-Object System.Net.Sockets.TcpClient
+  $tcp.ReceiveTimeout = 25000; $tcp.SendTimeout = 25000
+  $tcp.Connect('imap.gmail.com', 993)
+  $ssl = New-Object System.Net.Security.SslStream($tcp.GetStream(), $false, [System.Net.Security.RemoteCertificateValidationCallback]{ param($a, $b, $c, $d) return $true })
+  $ssl.AuthenticateAsClient('imap.gmail.com')
+  return @{ tcp = $tcp; ssl = $ssl; rd = (New-Object IO.StreamReader($ssl, [Text.Encoding]::UTF8)); wr = (New-Object IO.StreamWriter($ssl, [Text.Encoding]::UTF8)) }
+}
+function Gm-Close($m) {
+  try { $m.wr.WriteLine('z9 LOGOUT'); $m.wr.Flush() } catch {}
+  try { $m.ssl.Dispose() } catch {}
+  try { $m.tcp.Close() } catch {}
+}
+function Gm-Ask($m, $tag, $line) {
+  $m.wr.WriteLine($line); $m.wr.Flush()
+  $out = New-Object System.Collections.ArrayList
+  while ($true) {
+    $l = $m.rd.ReadLine()
+    if ($null -eq $l) { break }
+    [void]$out.Add($l)
+    if ($l.StartsWith($tag + ' ')) { break }
+  }
+  return $out.ToArray()
+}
+function Gm-Login($m, $email, $pw) {
+  $null = $m.rd.ReadLine()
+  $r = @(Gm-Ask $m 'a1' ('a1 LOGIN "' + ([string]$email).Replace('"', '') + '" "' + [string]$pw + '"'))
+  if ($r.Count -eq 0 -or -not ($r[$r.Count - 1] -match '^a1 OK')) { return $false }
+  $null = Gm-Ask $m 'a2' 'a2 SELECT "INBOX"'
+  return $true
+}
+function Gm-Dec($s) {
+  $t = [string]$s
+  $rx = New-Object System.Text.RegularExpressions.Regex '=\?([^?]+)\?([bBqQ])\?([^?]*)\?='
+  foreach ($m in $rx.Matches($t)) {
+    $plain = $m.Groups[3].Value
+    try {
+      if ($m.Groups[2].Value.ToUpper() -eq 'B') { $plain = [Text.Encoding]::UTF8.GetString([Convert]::FromBase64String($plain)) }
+      else {
+        $plain = $plain.Replace('_', ' '); $q2 = ''
+        for ($i = 0; $i -lt $plain.Length; $i++) {
+          if ($plain[$i] -eq '=' -and $i + 2 -lt $plain.Length) { $q2 += [char][Convert]::ToInt32($plain.Substring($i + 1, 2), 16); $i += 2 } else { $q2 += $plain[$i] }
+        }
+        $plain = $q2
+      }
+    } catch {}
+    $t = $t.Replace($m.Value, $plain)
+  }
+  return $t.Trim()
+}
+function Gm-Head($lines) {
+  $head = [string]::Join("`n", [string[]]$lines)
+  $subj = ''; $from = ''
+  $sm = [regex]::Match($head, '(?im)^Subject:\s*(.*)$')
+  if ($sm.Success) { $subj = Gm-Dec ($sm.Groups[1].Value.Trim()) }
+  $fm = [regex]::Match($head, '(?im)^From:\s*(.*)$')
+  if ($fm.Success) { $from = Gm-Dec ($fm.Groups[1].Value.Trim()) }
+  if ($from -match '^(.*?)\s*<') { $from = $matches[1].Trim().Trim('"') }
+  if (-not $from) { $from = 'someone' }
+  if (-not $subj) { $subj = '(no subject)' }
+  return @{ subj = $subj; from = $from }
+}
+function Gm-Search($m, $q) {
+  if ($q) {
+    if ($q -match '^from:') { $gq = $q } elseif ($q -match '^[^@\s]+@[^@\s]+\.[^@\s]+$') { $gq = 'from:' + $q } else { $gq = $q }
+    $s = @(Gm-Ask $m 'a3' ('a3 SEARCH X-GM-RAW "' + $gq.Replace('"', '') + '"'))
+  } else { $s = @(Gm-Ask $m 'a3' 'a3 SEARCH UNSEEN') }
+  $ids = @()
+  foreach ($ln in $s) { if ($ln -match '^\* SEARCH (.*)$') { $ids = @($matches[1] -split '\s+' | Where-Object { $_ }) } }
+  return $ids
+}
+function Gm-Body($lines) {
+  $join = [string]::Join("`n", [string[]]$lines)
+  $cut = $join.IndexOf("`n`n")
+  if ($cut -lt 0) { return '' }
+  $raw = $join.Substring($cut + 2)
+  $txt = ''
+  if ($raw -match '(?im)^Content-Transfer-Encoding:\s*base64') {
+    try {
+      $b64 = [regex]::Replace($raw, '(?s)^.*?\n\n', '')
+      $b64 = $b64 -replace '[^A-Za-z0-9+/=]', ''
+      $txt = [Text.Encoding]::UTF8.GetString([Convert]::FromBase64String($b64))
+    } catch {}
+  }
+  if (-not $txt) { $txt = $raw }
+  $txt = [regex]::Replace($txt, '(?s)<(script|style)\b.*?</\1>', ' ')
+  $txt = [regex]::Replace($txt, '<[^>]+>', ' ')
+  $txt = [regex]::Replace($txt, '=\r?\n', '')
+  $txt = [regex]::Replace($txt, '=[0-9A-Fa-f]{2}', ' ')
+  $txt = [regex]::Replace($txt, '\s+', ' ').Trim()
+  if ($txt.Length -gt 700) { $txt = $txt.Substring(0, 700) + '…' }
+  return $txt
+}
+"""
+
+WIN_CASES = r"""    'gmail_status' {
+      $c = Gm-Cred
+      return (Res $true '' @{ email = $(if ($c) { $c.email } else { $null }) })
+    }
+    'gmail_save' {
+      $email = ([string]$p.email).Trim(); $pw = ([string]$p.password) -replace '\s+', ''
+      if ($email -notmatch '^[^@\s]+@[^@\s]+\.[^@\s]+$') { return (Res $false 'Enter your Gmail address, like you@gmail.com.') }
+      if ($pw.Length -lt 12) { return (Res $false 'That does not look like a Google app password. It has 16 letters. Make one in your Google account, then paste it here.') }
+      $m = $null
+      try {
+        $m = Gm-Open
+        if (-not (Gm-Login $m $email $pw)) { return (Res $false 'Gmail did not accept that address and app password. Check both and try again.') }
+      } catch { return (Res $false ('Gmail did not accept that login: ' + (Gm-Why $_.Exception.Message))) }
+      finally { if ($m) { Gm-Close $m } }
+      Gm-Remember $email $pw
+      return (Res $true 'Saved. The Gmail login works.')
+    }
+    'gmail_clear' {
+      Remove-Item $script:MailFile -ErrorAction SilentlyContinue
+      return (Res $true 'Forgot the saved Gmail login.')
+    }
+    'email_send' {
+      $to = ([string]$p.to).Trim().TrimEnd(','); $subject = ([string]$p.subject).Trim(); $body = ([string]$p.body).Trim()
+      if ($to -notmatch '^[^@\s]+@[^@\s]+\.[^@\s]+$') { return (Res $false 'I need an email address. Try: email sam@example.com about the trip.') }
+      if (-not $body) { return (Res $false 'I need the text of the email.') }
+      $c = Gm-Cred
+      if (-not $c) { return (Res $false 'I need your Gmail login first. Open Settings, Apps, then the Gmail section. Use a Google app password, not your normal password.') }
+      try {
+        $msg = New-Object System.Net.Mail.MailMessage($c.email, $to, $subject, $body)
+        $smtp = New-Object System.Net.Mail.SmtpClient('smtp.gmail.com', 587)
+        $smtp.EnableSsl = $true
+        $smtp.Credentials = New-Object System.Net.NetworkCredential($c.email, $c.pw)
+        $smtp.Send($msg)
+        $smtp.Dispose(); $msg.Dispose()
+      } catch { return (Res $false ('Gmail did not send it: ' + (Gm-Why $_.Exception.Message))) }
+      return (Res $true ('Sent to ' + $to + $(if ($subject) { ': ' + $subject } else { '' }) + '.'))
+    }
+    'email_inbox' {
+      $q = ([string]$p.query).Trim()
+      $c = Gm-Cred
+      if (-not $c) { return (Res $false 'I need your Gmail login first. Open Settings, Apps, then the Gmail section. Use a Google app password, not your normal password.') }
+      $m = $null
+      try {
+        $m = Gm-Open
+        if (-not (Gm-Login $m $c.email $c.pw)) { return (Res $false 'Gmail did not accept the saved login. Make a new app password in your Google account, then save it under Settings, Apps, Gmail.') }
+        $ids = @(Gm-Search $m $q)
+        if ($ids.Count -eq 0) {
+          if ($q) { return (Res $true ('No Gmail matches "' + $q + '".') $true) }
+          return (Res $true 'No unread Gmail in your inbox.' $true)
+        }
+        $total = $ids.Count
+        $take = @($ids | Select-Object -Last 8)
+        [array]::Reverse($take)
+        $rows = @(); $n = 4
+        foreach ($id in $take) {
+          $fl = @(Gm-Ask $m ('a' + $n) ('a' + $n + ' FETCH ' + $id + ' (BODY.PEEK[HEADER.FIELDS (SUBJECT FROM)])'))
+          $h = Gm-Head $fl
+          if ($h.from -and $h.from -ne 'someone') { $rows += ($h.subj + ' — ' + $h.from) } else { $rows += $h.subj }
+          $n++
+        }
+        if ($q) { return (Res $true ([string]$total + ' Gmail match' + $(if ($total -eq 1) { '' } else { 'es' }) + ' for "' + $q + '". Latest: ' + (($rows | Select-Object -First 6) -join '; ')) $true) }
+        return (Res $true ('You have ' + $total + ' unread Gmail' + $(if ($total -eq 1) { '' } else { 's' }) + '. Latest: ' + (($rows | Select-Object -First 5) -join '; ')) $true)
+      } catch { return (Res $false ('Gmail did not answer: ' + (Gm-Why $_.Exception.Message))) }
+      finally { if ($m) { Gm-Close $m } }
+    }
+    'email_read' {
+      $q = ([string]$p.query).Trim()
+      if (-not $q) { return (Res $false 'Which email should I read? Try: read the email from Sam.') }
+      $c = Gm-Cred
+      if (-not $c) { return (Res $false 'Reading Gmail needs your Gmail login. Add it under Settings, Apps, Gmail, with a Google app password.') }
+      $m = $null
+      try {
+        $m = Gm-Open
+        if (-not (Gm-Login $m $c.email $c.pw)) { return (Res $false 'Gmail did not accept the saved login. Make a new app password in your Google account, then save it under Settings, Apps, Gmail.') }
+        $ids = @(Gm-Search $m $q)
+        if ($ids.Count -eq 0) { return (Res $false ('I could not find an email matching "' + $q + '".')) }
+        $id = $ids[$ids.Count - 1]
+        $fl = @(Gm-Ask $m 'a4' ('a4 FETCH ' + $id + ' (BODY.PEEK[])'))
+        $h = Gm-Head $fl
+        $txt = Gm-Body $fl
+        $out = 'From ' + $h.from + ' — ' + $h.subj + $(if ($txt) { ': ' + $txt } else { ' (no text)' })
+        return (Res $true $out $true)
+      } catch { return (Res $false ('Gmail did not answer: ' + (Gm-Why $_.Exception.Message))) }
+      finally { if ($m) { Gm-Close $m } }
+    }
+    'calendar' {
+      try {
+        $ol = New-Object -ComObject Outlook.Application
+        $ns = $ol.GetNamespace('MAPI'); $cal = $ns.GetDefaultFolder(9)
+        $items = $cal.Items; $items.IncludeRecurrences = $true; $items.Sort('[Start]')
+        $d0 = (Get-Date).Date; $d1 = $d0.AddDays(1)
+        $rows = @(); $seenN = 0
+        foreach ($it in $items) {
+          $seenN++; if ($seenN -gt 400) { break }
+          try { $st = [datetime]$it.Start; if ($st -ge $d0 -and $st -lt $d1) { $rows += ($st.ToString('h:mm tt') + ' ' + [string]$it.Subject) } } catch {}
+          if ($rows.Count -ge 8) { break }
+        }
+        if (-not $rows.Count) { return (Res $true 'Nothing on your Outlook calendar today.' $true) }
+        return (Res $true ('Today on your calendar: ' + ($rows -join '; ') + '.') $true)
+      } catch { return (Res $false "I couldn't read your calendar. The calendar works with the Outlook desktop app on Windows.") }
+    }
+    'news' {
+      try {
+        $wc = New-Object System.Net.WebClient
+        $wc.Encoding = [Text.Encoding]::UTF8
+        $xml = [xml]$wc.DownloadString('https://feeds.bbci.co.uk/news/world/rss.xml')
+        $titles = @()
+        foreach ($it in $xml.rss.channel.item) { $t = ([string]$it.title).Trim(); if ($t -and ($titles -notcontains $t)) { $titles += $t } }
+        if (-not $titles.Count) { return (Res $false "I couldn't read the news feed.") }
+        $seenFile = Join-Path $script:MailDir 'news-seen.json'
+        $seen = @()
+        if (Test-Path $seenFile) { try { $seen = @(Get-Content -Raw -Path $seenFile -Encoding UTF8 | ConvertFrom-Json) } catch {} }
+        $fresh = @($titles | Where-Object { $seen -notcontains $_ })
+        if (-not $fresh.Count) { $seen = @(); $fresh = $titles }
+        $pick = @($fresh | Select-Object -First 4)
+        try { New-Item -ItemType Directory -Force $script:MailDir | Out-Null; (@($seen + $pick) | Select-Object -Last 20 | ConvertTo-Json -Compress) | Set-Content -Path $seenFile -Encoding UTF8 } catch {}
+        return (Res $true ('Top world news: ' + ($pick -join '; ') + '.') $true)
+      } catch { return (Res $false "I couldn't reach the news: " + $_.Exception.Message) }
+    }
+    'update_install' {
+      $url = ([string]$p.url).Trim(); $ver = ([string]$p.version).Trim()
+      $u = $null
+      try { $u = [uri]$url } catch { return (Res $false 'That update address is not valid.') }
+      if ($u.Scheme -ne 'https' -or @('github.com', 'objects.githubusercontent.com', 'raphael-host.onrender.com') -notcontains $u.Host.ToLower()) { return (Res $false 'That download address is not one I trust.') }
+      $safe = ($ver -replace '[^0-9A-Za-z._-]', ''); if (-not $safe) { $safe = 'new' }
+      $dir = Join-Path $env:USERPROFILE 'Downloads'; New-Item -ItemType Directory -Force $dir | Out-Null
+      $ext = if ($u.AbsolutePath.ToLower().EndsWith('.exe')) { '.exe' } else { '.dmg' }
+      $dest = Join-Path $dir ('Raphael-' + $safe + $ext)
+      try {
+        $wc = New-Object System.Net.WebClient
+        $wc.Headers.Add('User-Agent', 'raphael-update/1.0')
+        $wc.DownloadFile($url, ($dest + '.part'))
+        Move-Item -Force ($dest + '.part') $dest
+      } catch { return (Res $false ('The download failed: ' + $_.Exception.Message)) }
+      try { Start-Process -FilePath $dest } catch { return (Res $false ('Downloaded to Downloads, but could not start it: ' + $_.Exception.Message)) }
+      return (Res $true ('Updated to ' + $(if ($ver) { $ver } else { 'the new version' }) + '. The installer is starting now.'))
+    }
+    'rescan_apps' { $script:AppList = $null; return (Res $true ([string]@(Get-Apps).Count)) }"""
 
 MAC_ONLY = {"urllib parse", "services"}
 CHANGES = (
@@ -909,11 +1486,11 @@ if (DEFAULTS.backend === 'hosted' && (S.backend === 'anthropic' || S.backend ===
      '  crunchy_check: /crunchyroll|watchlist|new (episodes?|anime)/i, crunchy_login: /crunchyroll/i, crunchy_forget: /crunchyroll/i, crunchy_profile: /profile/i,',
      '  crunchy_check: /crunchyroll|watchlist|new (episodes?|anime)/i, crunchy_login: /crunchyroll/i, crunchy_forget: /crunchyroll/i, crunchy_profile: /profile/i,\n'
      '  crunchy_recommend: /anime|crunchyroll|watch/i,\n'
-     '  send_email: /\\b(e-?mail|mail)\\b/i, read_inbox: /\\b(e-?mail|inbox|mail)\\b/i,\n'
+     '  send_email: /\\b(e-?mail|mail)\\b/i, read_inbox: /\\b(e-?mail|inbox|mail)\\b/i, read_email: /\\b(e-?mail|inbox|mail|message)\\b/i,\n'
      '  calendar_today: /calendar|appointments?|meetings?/i, news: /\\bnews\\b|headlines/i, help: /help|what can you do|commands/i,'),
     ("email optional", True,
      "const OPTIONAL = { schedule_list: ['day'] };",
-     "const OPTIONAL = { schedule_list: ['day'], send_email: ['subject', 'body'] };"),
+     "const OPTIONAL = { schedule_list: ['day'], send_email: ['subject', 'body'], read_inbox: ['query'] };"),
     ("chips", True,
      '        <button class="chip">Set a 5 minute timer</button><button class="chip">What\'s on my schedule?</button>\n'
      '        <button class="chip">Add lunch with Sam tomorrow at noon</button><button class="chip">Turn the volume up</button>\n'
@@ -961,8 +1538,7 @@ if (DEFAULTS.backend === 'hosted' && (S.backend === 'anthropic' || S.backend ===
      "  else $('gmStatus').textContent = r.text || 'Could not save the Gmail login.';\n"
      "};\n"
      "$('gmClear').onclick = async () => { const r = await native('gmail_clear'); await gmRefresh(); if (!r.ok) $('gmStatus').textContent = r.text || 'Could not forget the Gmail login.'; };\n"
-     "new MutationObserver(() => { if ($('drawer').classList.contains('open')) gmRefresh(); }).observe($('drawer'), { attributes: true, attributeFilter: ['class'] });\n"
-     "if (window.__raphPlat !== 'darwin') { const gb = $('gmBox'); if (gb) gb.remove(); }   // Gmail uses macOS tools only\n"),
+     "new MutationObserver(() => { if ($('drawer').classList.contains('open')) gmRefresh(); }).observe($('drawer'), { attributes: true, attributeFilter: ['class'] });"),
     ("email pending var", True,
      "let crPending = null;                                         // profile names we just asked the user to choose from",
      "let crPending = null;                                         // profile names we just asked the user to choose from\nlet emailPending = null;                                      // an email waiting for a yes or a no"),
@@ -1010,7 +1586,7 @@ if (DEFAULTS.backend === 'hosted' && (S.backend === 'anthropic' || S.backend ===
      "  history = history.map((m) => ({ role: m.role, content: stripNotice(m.content).slice(0, 300) }));"),
     ("update js", True,
      "window.raphael = api;",
-     UPDATE_JS + "api.appVersion = APP_VERSION;\napi.updateCheck = updateCheck;\nwindow.raphael = api;"),
+     UPDATE_JS + "api.appVersion = APP_VERSION;\napi.updateCheck = updateCheck;\napi.installUpdate = (a) => native('update_install', a);\nwindow.raphael = api;"),
     ("update ui", True,
      '    <p class="hint">Apps, timers, notes, volume and similar commands skip the model so they respond immediately. Turn off to let the AI handle everything.</p>',
      '    <p class="hint">Apps, timers, notes, volume and similar commands skip the model so they respond immediately. Turn off to let the AI handle everything.</p>\n' + UPDATE_UI),
@@ -1115,15 +1691,14 @@ if (DEFAULTS.backend === 'hosted' && (S.backend === 'anthropic' || S.backend ===
     # the user said "saying ...", keep the subject empty.
     ("email tool subject", True,
      r"""    to = String(to || '').trim(); subject = String(subject || '').trim(); body = String(body || '').trim();
-    if (PLAT !== 'darwin') return bad('Email works on Mac only for now.');""",
+    if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(to)) return bad('I need an email address. Try: email sam@example.com about the trip.');""",
      r"""    to = String(to || '').trim(); subject = String(subject || '').trim(); body = String(body || '').trim();
     const said = String(window.__raphLastUser || '');
     if (subject && body && !/\bsubject\b/i.test(said) && /(?:\bsaying|\bto say|\bthat says)\b/i.test(said)) {
       const flat = (x) => String(x).toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
       const s2 = flat(subject), b2 = flat(body);
       if (s2 && b2 && (s2 === b2 || (' ' + b2 + ' ').includes(' ' + s2 + ' '))) subject = '';   // the model repeated the text as a subject
-    }
-    if (PLAT !== 'darwin') return bad('Email works on Mac only for now.');"""),
+    }"""),
     ("exec remembers text", True,
      r"""async function exec(actions, userText = null) {          // userText set => LLM-proposed actions, so gate them
   const out = []; let dropped = 0;""",
@@ -1266,6 +1841,198 @@ $('crLogin').onclick = async () => {
      r"""  if (r.error === 'stuck') return crSignInFirst("Signing in didn't go through.");
   if (r.error === 'otp') return crSignInFirst('Crunchyroll asked for a one-time email code. I never use that code; I sign in with the saved password only.');
   if (r.error === 'challenge') return crSignInFirst('Crunchyroll showed a security check.');"""),
+    ("theme root", True,
+     ':root{--a:#f0c860;--b:#d98a1f;--ink:#03070d;--glass:rgba(6,20,22,.82);--line:rgba(240,200,96,.30);--text:#f8f0dc;--dim:#a9b9b0;--disp:"Optima","Palatino Linotype","Book Antiqua",Palatino,Georgia,serif;--orbD:200px}',
+     ':root{--a:#f0c860;--b:#d98a1f;--ink:#03070d;--bg0:#0e2d2b;--bg1:#071519;--bg2:#03070d;--vig:rgba(0,0,0,.6);--on:#1c1000;--glass:rgba(6,20,22,.82);--line:rgba(240,200,96,.30);--text:#f8f0dc;--dim:#a9b9b0;--disp:"Optima","Palatino Linotype","Book Antiqua",Palatino,Georgia,serif;--orbD:200px}'),
+    ("theme vig", True,
+     'body::after{content:"";position:fixed;inset:0;z-index:0;pointer-events:none;background:radial-gradient(ellipse at center,transparent 50%,rgba(0,0,0,.6) 100%)}',
+     'body::after{content:"";position:fixed;inset:0;z-index:0;pointer-events:none;background:radial-gradient(ellipse at center,transparent 50%,var(--vig) 100%)}'),
+    ("theme list", True,
+     '[data-accent=teal]{--a:#6fe3c4;--b:#1f9d86}[data-accent=azure]{--a:#9bd3ff;--b:#3f7dff}[data-accent=rose]{--a:#ffb0c0;--b:#d9567e}',
+     'html[data-theme=sakura]{--a:#ffb7d5;--b:#e0568f;--bg0:#3a1a2b;--bg1:#241020;--bg2:#120812;--vig:rgba(20,5,15,.6);--on:#2a0c1c;--glass:rgba(38,16,30,.82);--line:rgba(255,183,213,.32);--text:#fceef4;--dim:#d4b3c2}\n'
+     'html[data-theme=ember]{--a:#ffb26b;--b:#e2542c;--bg0:#3b1408;--bg1:#200b06;--bg2:#0d0503;--vig:rgba(0,0,0,.62);--on:#1a0803;--glass:rgba(34,14,8,.84);--line:rgba(255,178,107,.32);--text:#fdeede;--dim:#c9ad99}\n'
+     'html[data-theme=amethyst]{--a:#c9a6ff;--b:#7c4dff;--bg0:#241447;--bg1:#150d2a;--bg2:#0a0616;--vig:rgba(5,2,15,.62);--on:#0b0618;--glass:rgba(20,13,38,.84);--line:rgba(201,166,255,.32);--text:#f1eaff;--dim:#b6a8d1}\n'
+     'html[data-theme=ocean]{--a:#7fd6ff;--b:#2a7fff;--bg0:#0a2640;--bg1:#061829;--bg2:#020a12;--vig:rgba(0,5,12,.62);--on:#031422;--glass:rgba(6,20,34,.84);--line:rgba(127,214,255,.32);--text:#eaf6ff;--dim:#9db8cc}\n'
+     'html[data-theme=matcha]{--a:#c7e77a;--b:#6da644;--bg0:#1b2a14;--bg1:#101a0d;--bg2:#070b06;--vig:rgba(3,8,2,.62);--on:#0b1407;--glass:rgba(14,24,11,.84);--line:rgba(199,231,122,.32);--text:#f2f8e6;--dim:#a9bb9a}\n'
+     'html[data-theme=graphite]{--a:#e6e9ee;--b:#9aa3ad;--bg0:#1d2024;--bg1:#121417;--bg2:#060708;--vig:rgba(0,0,0,.62);--on:#101214;--glass:rgba(18,20,23,.86);--line:rgba(230,233,238,.28);--text:#f3f5f7;--dim:#a7afb8}\n'
+     'html[data-theme=daylight]{--a:#c2410c;--b:#f59e0b;--bg0:#f3f6fa;--bg1:#e2e9f1;--bg2:#cfd9e4;--vig:rgba(60,75,100,.35);--on:#ffffff;--ink:#e2e9f1;--glass:rgba(255,255,255,.86);--line:rgba(194,65,12,.30);--text:#16212d;--dim:#4b5b6c}'),
+    ("theme markup", True,
+     r'''    <div class="field">Accent
+      <div class="swatches" id="swatches">
+        <button data-accent="gold" style="--c:#f0c860" title="Gold"></button><button data-accent="teal" style="--c:#6fe3c4" title="Teal"></button>
+        <button data-accent="azure" style="--c:#8fc8ff" title="Azure"></button><button data-accent="rose" style="--c:#ffa6bb" title="Rose"></button>
+      </div></div>''',
+     r'''    <div class="field">Theme <span id="themeName" class="hint"></span>
+      <div class="swatches" id="swatches">
+        <button data-theme="midnight" style="--c:#f0c860" title="Midnight Gold"></button><button data-theme="sakura" style="--c:#ffb7d5" title="Sakura"></button>
+        <button data-theme="ember" style="--c:#ffb26b" title="Ember"></button><button data-theme="amethyst" style="--c:#c9a6ff" title="Amethyst"></button>
+        <button data-theme="ocean" style="--c:#7fd6ff" title="Ocean"></button><button data-theme="matcha" style="--c:#c7e77a" title="Matcha"></button>
+        <button data-theme="graphite" style="--c:#e6e9ee" title="Graphite"></button><button data-theme="daylight" style="--c:#c2410c" title="Daylight"></button>
+      </div></div>'''),
+    ("theme defaults", True,
+     "  temperature: 0.3, accent: 'gold', animated: true, speechEngine: 'auto', wakeWord: 'raphael', speakMode: 'voiceOnly', voiceName: '',",
+     "  temperature: 0.3, theme: 'midnight', animated: true, speechEngine: 'auto', wakeWord: 'raphael', speakMode: 'voiceOnly', voiceName: '', voiceCast: 'system', welcomed: false,"),
+    ("theme fill", True,
+     r'''  document.documentElement.dataset.accent = s.accent;
+  document.querySelectorAll('#swatches button').forEach((b) => b.classList.toggle('on', b.dataset.accent === s.accent));
+}''',
+     r'''  const th = curTheme();
+  document.documentElement.dataset.theme = th;
+  document.querySelectorAll('#swatches button').forEach((b) => b.classList.toggle('on', b.dataset.theme === th));
+  const tn = $('themeName'); if (tn) tn.textContent = THEMES[th].name;
+  if (typeof syncCast === 'function') syncCast();
+}'''),
+    ("theme swatch js", True,
+     "document.querySelectorAll('#swatches button').forEach((b) => (b.onclick = async () => fill(await api.setSettings({ accent: b.dataset.accent }))));",
+     "document.querySelectorAll('#swatches button').forEach((b) => (b.onclick = async () => fill(await api.setSettings({ theme: b.dataset.theme }))));"),
+    ("welcome js", True,
+     "$('recheckBtn').onclick = () => { openSettings(false); runSetup(); };",
+     WELCOME_JS + "$('recheckBtn').onclick = () => { openSettings(false); runSetup(); };"),
+    ("quickstart markup", True,
+     r'''        <button class="chip">What's the news?</button>
+      </div>
+    </div>''',
+     r'''        <button class="chip">What's the news?</button>
+      </div>
+      <div id="quickstart" hidden>
+        <div class="qs-row"><span class="qs-label">Theme</span><span id="qsThemes"></span></div>
+        <div class="qs-row"><span class="qs-label">Voice</span><span id="qsVoices"></span></div>
+        <div class="qs-row qs-links"><button type="button" id="qsGmail" class="qs-link">Connect Gmail</button><button type="button" id="qsCrunchy" class="qs-link">Connect Crunchyroll</button><button type="button" id="qsDone" class="qs-link">Hide this</button></div>
+      </div>
+    </div>'''),
+    ("voice markup", True,
+     '    <label>Voice<select id="voiceSel" data-key="voiceName"></select></label>',
+     '    <label>Voice cast<select id="voiceCast" data-key="voiceCast"></select></label>\n'
+     '    <p class="hint" id="castHint"></p>\n'
+     '    <label>Voice<select id="voiceSel" data-key="voiceName"></select></label>\n'
+     '    <div class="drawer-actions"><button id="voiceTest" class="ghost">Hear this voice</button></div>'),
+    ("voice js", True,
+     r'''function fillVoices() {
+  const sel = $('voiceSel'); const vs = speechSynthesis.getVoices();
+  sel.innerHTML = '<option value="">System default</option>' + vs.map((v) => `<option value="${v.name}">${v.name}</option>`).join('');
+  sel.value = S?.voiceName || '';
+}
+speechSynthesis.onvoiceschanged = fillVoices;
+function speak(text) {
+  if (!text) return;
+  const u = new SpeechSynthesisUtterance(text.replace(/[*_`#]/g, ''));
+  const v = speechSynthesis.getVoices().find((x) => x.name === S.voiceName); if (v) u.voice = v;
+  u.onend = () => (quietUntil = Date.now() + 800);
+  speechSynthesis.cancel(); speechSynthesis.speak(u);
+}''',
+     VOICE_JS),
+    ("chat save", True,
+     "    chatHist.push({ role: 'user', content: text }, { role: 'assistant', content: said });",
+     "    if (document.documentElement.dataset.wiped) return;\n    chatHist.push({ role: 'user', content: text }, { role: 'assistant', content: said });\n    saveChat();"),
+    ("chat clear", True,
+     "$('clearBtn').onclick = () => { chatHist = []; busy = false; location.reload(); };   // works even while Raphael is thinking; the reload drops the old turn",
+     "$('clearBtn').onclick = () => { chatHist = []; busy = false; document.documentElement.dataset.wiped = '1'; try { localStorage.removeItem('rph_chat'); } catch (e) {} location.reload(); };   // works even while Raphael is thinking; the reload drops the old turn"),
+    ("chat boot", True,
+     r'''  fill(await api.getSettings()); fillVoices();
+  data = await api.getData(); renderData();''',
+     r'''  fill(await api.getSettings()); fillVoices();
+  restoreChat(); renderQuickstart();
+  data = await api.getData(); renderData();'''),
+    ("canvas 1", True,
+     '  let W = 0, H = 0, DPR = 1, orbR = 120, A = [240, 200, 96], B = [217, 138, 31];',
+     "  let W = 0, H = 0, DPR = 1, orbR = 120, A = [240, 200, 96], B = [217, 138, 31], BG0 = '#0e2d2b', BG1 = '#071519', BG2 = '#03070d', LIGHT = false;"),
+    ("canvas 2", True,
+     r'''  const readAccent = () => {
+    const cs = getComputedStyle(document.documentElement), a = cs.getPropertyValue('--a').trim(), b = cs.getPropertyValue('--b').trim();
+    if (/^#[0-9a-f]{6}$/i.test(a)) A = hex(a); if (/^#[0-9a-f]{6}$/i.test(b)) B = hex(b);
+  };''',
+     r'''  const readAccent = () => {
+    const cs = getComputedStyle(document.documentElement), a = cs.getPropertyValue('--a').trim(), b = cs.getPropertyValue('--b').trim();
+    if (/^#[0-9a-f]{6}$/i.test(a)) A = hex(a); if (/^#[0-9a-f]{6}$/i.test(b)) B = hex(b);
+    const c0 = cs.getPropertyValue('--bg0').trim(), c1 = cs.getPropertyValue('--bg1').trim(), c2 = cs.getPropertyValue('--bg2').trim();
+    if (/^#[0-9a-f]{6}$/i.test(c0)) BG0 = c0; if (/^#[0-9a-f]{6}$/i.test(c1)) BG1 = c1; if (/^#[0-9a-f]{6}$/i.test(c2)) BG2 = c2;
+    const bg = hex(BG1); LIGHT = (bg[0] * 0.299 + bg[1] * 0.587 + bg[2] * 0.114) > 150;
+  };'''),
+    ("canvas 3", True,
+     "    if (key !== bgKey) { bgKey = key; bgG = g.createRadialGradient(cx, cy, 0, cx, cy, Math.max(W, H) * 0.85); bgG.addColorStop(0, '#0e2d2b'); bgG.addColorStop(0.45, '#071519'); bgG.addColorStop(1, '#03070d'); }",
+     "    if (key !== bgKey) { bgKey = key; bgG = g.createRadialGradient(cx, cy, 0, cx, cy, Math.max(W, H) * 0.85); bgG.addColorStop(0, BG0); bgG.addColorStop(0.45, BG1); bgG.addColorStop(1, BG2); }"),
+    ("canvas 4", True,
+     r'''    g.fillStyle = bgG; g.fillRect(0, 0, W, H);
+    g.globalCompositeOperation = 'lighter';''',
+     r'''    g.fillStyle = bgG; g.fillRect(0, 0, W, H);
+    g.globalCompositeOperation = LIGHT ? 'source-over' : 'lighter';'''),
+    ("canvas 5", True,
+     r'''    g.strokeStyle = 'rgba(255,246,214,.95)'; g.lineWidth = Ro * 0.065; g.stroke();
+    g.globalCompositeOperation = 'lighter';''',
+     r'''    g.strokeStyle = LIGHT ? rgba(mix(A, [255, 255, 255], 0.55), 0.95) : 'rgba(255,246,214,.95)'; g.lineWidth = Ro * 0.065; g.stroke();
+    g.globalCompositeOperation = LIGHT ? 'source-over' : 'lighter';'''),
+    ("canvas 6", True,
+     r'''    rings = [
+      { s: ring(orbR * 1.9, orbR * 0.3, mix(A, B, 0.55), B, sd), spd: 0.045, a: 0.95 },
+      { s: ring(orbR * 2.75, orbR * 0.16, [96, 214, 196], [20, 120, 110], sd), spd: -0.03, a: 0.5 },
+      { s: ring(orbR * 3.9, orbR * 0.42, [64, 116, 150], [10, 40, 70], Math.min(sd, 1)), spd: 0.018, a: 0.5 },
+    ];''',
+     r'''    rings = [
+      { s: ring(orbR * 1.9, orbR * 0.3, mix(A, B, 0.55), B, sd), spd: 0.045, a: 0.95 },
+      { s: ring(orbR * 2.75, orbR * 0.16, mix(A, B, 0.35), mix(B, [0, 0, 0], 0.25), sd), spd: -0.03, a: 0.5 },
+      { s: ring(orbR * 3.9, orbR * 0.42, mix(B, [255, 255, 255], 0.25), mix(B, [0, 0, 0], 0.45), Math.min(sd, 1)), spd: 0.018, a: 0.5 },
+    ];'''),
+    ("canvas 7", True,
+     '    const pal = [A, B, [46, 139, 110], [58, 165, 138], [233, 163, 176], [80, 130, 200]], sprites = pal.map(blob);',
+     '    const pal = [A, B, mix(A, B, 0.5), mix(B, [255, 255, 255], 0.3), mix(A, [255, 255, 255], 0.45), mix(B, [0, 0, 0], 0.2)], sprites = pal.map(blob);'),
+    ("canvas 8", True,
+     "    gr.addColorStop(0, 'rgba(255,240,190,.55)'); gr.addColorStop(0.45, rgba(A, 0.22)); gr.addColorStop(1, rgba(B, 0));",
+     "    gr.addColorStop(0, rgba(mix(A, [255, 255, 255], 0.65), .55)); gr.addColorStop(0.45, rgba(A, 0.22)); gr.addColorStop(1, rgba(B, 0));"),
+    ("canvas 9", True,
+     "    gr.addColorStop(0, 'rgba(255,236,160,.96)'); gr.addColorStop(0.35, rgba(mix(A, B, 0.5), 0.8)); gr.addColorStop(0.8, 'rgba(150,80,14,.78)'); gr.addColorStop(1, 'rgba(120,62,10,.6)');",
+     "    gr.addColorStop(0, rgba(mix(A, [255, 255, 255], 0.6), 0.96)); gr.addColorStop(0.35, rgba(mix(A, B, 0.5), 0.82)); gr.addColorStop(0.8, rgba(mix(B, [0, 0, 0], 0.3), 0.78)); gr.addColorStop(1, rgba(mix(B, [0, 0, 0], 0.5), 0.6));"),
+    ("canvas 10", True,
+     "      g.fillStyle = 'rgba(255,248,230,.5)';                    // feathers",
+     "      g.fillStyle = rgba(mix(A, [255, 255, 255], 0.6), .5);"),
+    ("theme observer", True,
+     "  new MutationObserver(rebuild).observe(document.documentElement, { attributes: true, attributeFilter: ['data-accent'] });",
+     "  new MutationObserver(rebuild).observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme'] });"),
+    ("briefing calendar", True,
+     r'''    if (notes.length) parts.push('Latest notes: ' + notes.slice(0, 3).map((n) => n.text).join('; ') + '.');
+    return ok(parts.join(' '), true);''',
+     r'''    if (notes.length) parts.push('Latest notes: ' + notes.slice(0, 3).map((n) => n.text).join('; ') + '.');
+    try { if (typeof native === 'function') { const cr = await native('calendar'); if (cr && cr.ok && cr.text) parts.push('Calendar: ' + String(cr.text).replace(/^Today on your calendar:\s*/i, '')); } } catch (e) {}
+    return ok(parts.join(' '), true);'''),
+    ("gd tune js", True,
+     "  gd_tune: { desc: 'Make the Geometry Dash bot jump earlier or later', args: ['direction'], fn: ({ direction }) => nat('gd_tune', { direction: /earl|soon/i.test(direction) ? 'earlier' : 'later' }, true) },",
+     "  gd_tune: { desc: 'Tune the Geometry Dash bot: jump earlier, later, or more or less sensitive to obstacles', args: ['direction'], fn: ({ direction }) => { const d = String(direction || '').toLowerCase(); const v = /earl|soon/.test(d) ? 'earlier' : /sens/.test(d) ? 'sensitive' : /caref|less/.test(d) ? 'careful' : 'later'; return nat('gd_tune', { direction: v }, true); } },"),
+    ("gd status", False,
+     r'''def t_gd_status(a):
+    return R(True, '', {'running': subprocess.run(['pgrep', '-ix', 'Geometry Dash'], capture_output=True).returncode == 0})''',
+     r'''def t_gd_status(a):
+    return R(True, '', {'running': subprocess.run(['pgrep', '-ix', 'Geometry Dash'], capture_output=True).returncode == 0, 'playing': GD['run'], 'jumps': GD['jumps'], 'status': GD['status']})'''),
+    ("gd thr", False,
+     "GD = {'run': False, 'jumps': 0, 'look': 1.3, 'status': 'idle'}",
+     "GD = {'run': False, 'jumps': 0, 'look': 1.3, 'thr': 45, 'status': 'idle'}"),
+    ("gd hazard", False,
+     r'''def gd_hazard(px):
+    return sum(1 for r, g, b in px if max(r, g, b) < 45) >= 2           # near-black pixels ahead = spike or block''',
+     r'''def gd_hazard(px, thr=45):
+    return sum(1 for r, g, b in px if max(r, g, b) < thr) >= max(2, len(px) // 3)'''),
+    ("gd rows", False,
+     'def _gd_grab(x, y0, span, rows=5):',
+     'def _gd_grab(x, y0, span, rows=7):'),
+    ("gd call", False,
+     '            if px and fg and gd_hazard(px) and now - last > 0.32: _gd_tap(); GD[\'jumps\'] += 1; last = time.time()',
+     '            if px and fg and gd_hazard(px, GD.get(\'thr\', 45)) and now - last > 0.32: _gd_tap(); GD[\'jumps\'] += 1; last = time.time()'),
+    ("gd tune fn", False,
+     r'''def t_gd_tune(a):
+    GD['look'] = max(0.5, min(3.0, GD['look'] + (0.2 if a.get('direction') == 'earlier' else -0.2))); return R(True, 'Okay, jumping %s now.' % ('earlier' if a.get('direction') == 'earlier' else 'later'))''',
+     r'''def t_gd_tune(a):
+    d = str(a.get('direction') or '').lower()
+    if d in ('sensitive', 'careful'):
+        GD['thr'] = max(20, min(90, GD.get('thr', 45) + (10 if d == 'sensitive' else -10)))
+        return R(True, 'Okay, the jump detector is %s now.' % ('more sensitive' if d == 'sensitive' else 'less sensitive'))
+    GD['look'] = max(0.5, min(3.0, GD['look'] + (0.2 if d == 'earlier' else -0.2))); return R(True, 'Okay, jumping %s now.' % ('earlier' if d == 'earlier' else 'later'))'''),
+    ("win mail helper", False,
+     "function Invoke-Tool($name, $p) {",
+     WIN_MAIL + "function Invoke-Tool($name, $p) {"),
+    ("win mail tools", False,
+     "    'rescan_apps' { $script:AppList = $null; return (Res $true ([string]@(Get-Apps).Count)) }",
+     WIN_CASES),
+    ("win gd tune", False,
+     "      $d = if ($p.direction -eq 'earlier') { 0.2 } else { -0.2 }",
+     "      $d = if ($p.direction -eq 'earlier' -or $p.direction -eq 'sensitive') { 0.2 } else { -0.2 }"),
 )
 
 # The app settings line. It is the only line with the brain, the model and the

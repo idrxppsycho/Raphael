@@ -30,6 +30,10 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
+      - name: Install Inno Setup
+        shell: powershell
+        run: choco install innosetup -y --no-progress
+
       - name: Build Raphael.exe
         shell: powershell
         run: ./packaging/build-windows.ps1 -ModelUrl "$env:MODEL_URL" -Version $env:RAPHAEL_VERSION.TrimStart('v')
@@ -37,7 +41,9 @@ jobs:
       - uses: actions/upload-artifact@v4
         with:
           name: Raphael-Windows
-          path: dist/Raphael.exe
+          path: |
+            dist/Raphael.exe
+            dist/RaphaelSetup.exe
           if-no-files-found: error
 
   macos:
@@ -88,8 +94,9 @@ jobs:
           gh release view "$TAG" >/dev/null 2>&1 || \
             gh release create "$TAG" --title "Raphael $TAG" \
               --notes "Download Raphael for Windows or macOS. The AI runs online, so there is nothing else to install."
-          gh release upload "$TAG" \
-            artifacts/Raphael-Windows/Raphael.exe \
-            artifacts/Raphael-macOS/Raphael.dmg \
-            --clobber
+          files="artifacts/Raphael-Windows/Raphael.exe artifacts/Raphael-macOS/Raphael.dmg"
+          if [ -f artifacts/Raphael-Windows/RaphaelSetup.exe ]; then
+            files="$files artifacts/Raphael-Windows/RaphaelSetup.exe"
+          fi
+          gh release upload "$TAG" $files --clobber
           echo "Reminder: set \"version\" in host/latest.json to ${TAG#v} and deploy the server, or the apps will not hear about this release."
