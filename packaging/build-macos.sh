@@ -117,8 +117,9 @@ rm -rf build "$OUT"
 mkdir -p "$OUT"
 
 ICON_ARGS=""
-if [ -f "Raphael.icns" ]; then
-  ICON_ARGS="--icon Raphael.icns"
+ROOT_DIR="$(cd "$(dirname "$0")/.." && pwd)"
+if [ -f "$ROOT_DIR/Raphael.icns" ]; then
+  ICON_ARGS="--icon $ROOT_DIR/Raphael.icns"
 fi
 
 # --windowed makes a real Mac app bundle. The app opens the assistant in the
@@ -157,7 +158,18 @@ if [ -f "$PLIST" ]; then
   }
   add_str NSAppleEventsUsageDescription "Raphael uses AppleScript to set the volume, control apps and read your calendar when you ask."
   add_str NSMicrophoneUsageDescription "Raphael listens only after you tap the mic or say the wake word."
+  add_str CFBundleDisplayName "Raphael"
+  add_str LSApplicationCategoryType "public.app-category.productivity"
+  add_str LSMinimumSystemVersion "11.0"
+  add_str NSDesktopFolderUsageDescription "Raphael opens and organizes files on your Desktop when you ask."
+  add_str NSDocumentsFolderUsageDescription "Raphael finds and organizes files in your Documents when you ask."
+  add_str NSDownloadsFolderUsageDescription "Raphael tidies your Downloads folder when you ask."
+  add_str NSCalendarsUsageDescription "Raphael reads your calendar for today when you ask what is on it."
+  /usr/libexec/PlistBuddy -c "Set :NSHighResolutionCapable true" "$PLIST" 2>/dev/null \
+    || /usr/libexec/PlistBuddy -c "Add :NSHighResolutionCapable bool true" "$PLIST"
 fi
+
+xattr -cr "$OUT/Raphael.app" >/dev/null 2>&1 || true
 
 # Sign the app before it goes into the disk image, so the copy inside is signed.
 if [ -n "$IDENTITY" ]; then

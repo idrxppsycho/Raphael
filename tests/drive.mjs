@@ -68,12 +68,20 @@ try {
   // 2. It says which system it is on.
   const plat = await js("window.__raphPlat");
   note("it knows this is a Mac", plat === "darwin", plat);
+  const qs = await until("(() => { const q = document.querySelector('#quickstart'); return q && !q.hidden && document.querySelectorAll('#qsThemes button').length === 8 && document.querySelectorAll('#qsVoices button').length >= 4 ? true : false; })()", 8000);
+  note("the welcome card offers themes and voices", !!qs);
+  const qvoice = await js("(() => { const b = [...document.querySelectorAll('#qsVoices button')]; const t = b.find((x) => x.dataset.cast === 'tsundere'); if (!t) return ''; t.click(); return 'ok'; })()");
+  const castSet = await until("window.raphael.getSettings().then((s) => s.voiceCast === 'tsundere')", 5000);
+  note("a welcome voice pick is saved", qvoice === "ok" && !!castSet, qvoice);
+  await js("window.raphael.setSettings({ voiceCast: 'system' })");
 
   // 3. A normal message goes to the model and comes back.
   await js(ask("hello from the test"));
   const answer = await until(reply("ok from the fake model"), 25000);
   note("the model answers", !!answer, answer || "no answer after 25 s");
   note("the answer keeps the Notice label", /^Notice: /.test(String(answer || "")) || !answer, answer);
+  const saved = await js("localStorage.getItem('rph_chat') || ''");
+  note("the chat is saved on this computer", saved.includes("ok from the fake model"), saved.slice(0, 120));
 
   // 4. A plain command skips the model.
   await js(ask("what can you do"));
@@ -89,6 +97,19 @@ try {
   note("Settings has the Crunchyroll login button", await js("!!document.getElementById('crLogin')"));
   const dev = await js("(document.querySelector('#devOs') || {}).textContent || ''");
   note("This device names the Mac and the browser", /^Mac · \w+ · notifications/.test(dev), dev);
+  const swatches = await js("document.querySelectorAll('#swatches button').length");
+  note("Settings has eight themes", swatches === 8, swatches);
+  await js("document.querySelector('#tabs button[data-tab=\"look\"]').click(); document.querySelector('#swatches button[data-theme=\"sakura\"]').click(); true");
+  const themed = await until("document.documentElement.dataset.theme === 'sakura' && (document.querySelector('#themeName') || {}).textContent === 'Sakura'", 5000);
+  note("a theme applies from its swatch", !!themed, await js("document.documentElement.dataset.theme"));
+  await js("document.querySelector('#swatches button[data-theme=\"midnight\"]').click(); true");
+  await js("document.querySelector('#tabs button[data-tab=\"voice\"]').click(); true");
+  const casts = await js("[...document.querySelectorAll('#voiceCast option')].map((o) => o.textContent)");
+  note("the Voice tab offers anime casts", Array.isArray(casts) && casts.length >= 9 && casts.includes("Shonen Hero") && casts.includes("Tsundere Rival"), (casts || []).join(", "));
+  await js("(() => { const c = document.querySelector('#voiceCast'); c.value = 'shonen'; c.dispatchEvent(new Event('change', { bubbles: true })); return true; })()");
+  const castHint = await until("(() => { const h = document.querySelector('#castHint'); return h && h.textContent.indexOf('All right') >= 0 ? h.textContent : ''; })()", 5000);
+  note("a voice cast shows its sample line", !!castHint, castHint || "no hint");
+  await js("(() => { const c = document.querySelector('#voiceCast'); c.value = 'system'; c.dispatchEvent(new Event('change', { bubbles: true })); return true; })()");
 
   // 6. The update button reads /update.json and names the newer build.
   await js("document.querySelector('#updateBtn').click()");
@@ -156,6 +177,13 @@ try {
   await js(ask("what can you do"));
   const helped2 = await until(reply("Here are a few things I can do"), 15000);
   note("the chat works after the new chat", !!helped2, helped2 || "no help text");
+
+  // 13. The chat comes back after a reload.
+  await js("window.__beforeReload2 = 1; location.reload(); true");
+  const back = await until("(() => !window.__beforeReload2 && !!document.querySelector('#input'))()", 20000);
+  note("the page reloads", !!back);
+  const kept = await until("(() => { const b = [...document.querySelectorAll('#log .bot .bubble')].map((x) => x.textContent); return b.some((t) => t.includes('Here are a few things I can do')); })()", 10000);
+  note("the chat comes back after a reload", !!kept);
 
 } catch (e) {
   note("the page stayed usable", false, e.message);
