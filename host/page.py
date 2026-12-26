@@ -185,7 +185,7 @@ footer a{color:var(--dim); text-decoration:none; border-bottom:1px solid var(--l
     <h1>raphLLM is <em>awake</em>.</h1>
     <p class="lede">A direct mind. <b>raphLLM 2.0 is a hosted upstream with __FALLBACK_PHRASE__, or a local Ollama Modelfile built on qwen3.5:4b.</b> It is not trained weights yet &mdash; a weight-trained raphLLM is the goal one day.</p>
     <div class="pill" id="status" role="status" aria-live="polite"><span class="dot"></span>Checking the line</div>
-    <p class="quota-note">Free hosted models share a daily cap. If every engine is rate-limited, switch to Local mode in Settings &rarr; Advanced.</p>
+    <p class="quota-note">Free hosted models share a daily cap. If every engine is rate-limited, switch to Local mode in the advanced settings.</p>
   </header>
 
   <section class="grid" aria-label="raphLLM status">
@@ -219,7 +219,7 @@ footer a{color:var(--dim); text-decoration:none; border-bottom:1px solid var(--l
       <div class="row"><span>Awake for</span><b>__UPTIME__</b></div>
       <div class="row"><span>Round trip</span><b id="rtt">&mdash;</b></div>
       <div class="row"><span>Gateway</span><b>__VERSION__</b></div>
-      <div class="row"><span>Latest app</span><b id="latestVer">2.1.0</b></div>
+      <div class="row"><span>Latest app</span><b id="latestVer">2.1.1</b></div>
     </div>
   </section>
 
@@ -229,7 +229,7 @@ footer a{color:var(--dim); text-decoration:none; border-bottom:1px solid var(--l
       <code id="url">__HOST__</code>
       <button id="copy" type="button" aria-label="Copy the server address">Copy</button>
     </div>
-    <p class="hint" id="newNote">Use this address in Raphael under Settings &rarr; Advanced &rarr; raphLLM server.</p>
+    <p class="hint" id="newNote">Use this address in Raphael under the advanced settings (tap the top-left orb seven times).</p>
   </section>
 
   <footer>Raphael 2.1 &middot; <a href="https://github.com/idrxppsycho/Raphael">github.com/idrxppsycho/Raphael</a></footer>
@@ -295,7 +295,7 @@ footer a{color:var(--dim); text-decoration:none; border-bottom:1px solid var(--l
       if (ver) ver.textContent = j.version;
       var link = document.getElementById('releaseLink');
       if (link && j.page) link.href = j.page;
-      if (note) note.textContent = 'Use the address above in Raphael under Settings → Advanced → raphLLM server.' + (j.notes ? ' New in ' + j.version + ': ' + j.notes : '');
+      if (note) note.textContent = 'Use the address above in Raphael under the advanced settings (tap the top-left orb seven times).' + (j.notes ? ' New in ' + j.version + ': ' + j.notes : '');
     })
     .catch(function () {});
 })();

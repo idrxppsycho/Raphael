@@ -5,7 +5,7 @@
   const $$ = (sel, root = document) => Array.from(root.querySelectorAll(sel));
   const meta = (name) => (document.querySelector(`meta[name="${name}"]`) || {}).content || "";
   const TOKEN = meta("raphael-token");
-  const VERSION = meta("raphael-version") || "2.1.0";
+  const VERSION = meta("raphael-version") || "2.1.1";
   const PLATFORM = meta("raphael-platform") || "Computer";
   const IS_NATIVE = /[?&]native=1(?:&|$)/.test(location.search);
   const WINDOW_ID = (() => { const m = location.search.match(/[?&]wid=([a-z0-9]+)/i); return m ? m[1] : ""; })();
@@ -92,6 +92,10 @@
   let settingsBound = false;
   let completingFocusId = null;
   let themeApplied = "";
+  const DEV_PASSWORD = "raphdevtool";
+  let devUnlocked = false;
+  let devTaps = 0;
+  let devTapTimer = 0;
 
   const ui = {
     view: "chat",
@@ -1368,6 +1372,18 @@
     return null;
   }
 
+  function quitAfterReply() {
+    setTimeout(() => { try { window.close(); } catch (_) {} }, 350);
+    setTimeout(() => {
+      if ($("#quitOverlay")) return;
+      const d = document.createElement("div");
+      d.id = "quitOverlay";
+      d.className = "quit-overlay";
+      d.textContent = "Raphael has quit. You can close this window.";
+      document.body.appendChild(d);
+    }, 2200);
+  }
+
   async function handleConfirm(msgId, approve) {
     if (!state) return;
     const chatId = ui.chatId;
@@ -1394,6 +1410,7 @@
       saveKeys(["chats"]);
       renderHistory();
       if (shouldSpeakNow(false)) speak(say);
+      if (res && res.action && res.action.tool === "quit_self" && res.action.ok !== false) quitAfterReply();
     } catch (err) {
       buttons.forEach((b) => { b.disabled = false; });
       toast("Couldn't finish that", err.message || "Try again.");
@@ -1458,6 +1475,7 @@
       saveKeys(["chats"]);
       renderHistory();
       if (ok && shouldSpeakNow(viaVoice)) speak(say);
+      if (ok && (extra.actions || []).some((a) => a && a.tool === "quit_self" && a.ok !== false)) quitAfterReply();
     } catch (err) {
       removeThinking();
       let liveChat = state.chats.find((c) => c.id === chat.id) || chat;
@@ -2063,8 +2081,26 @@
     }
   }
 
+  function devLockVisible() {
+    const lock = $("#devLock");
+    return !!(lock && !lock.hidden);
+  }
+
+  function hideDevLock() {
+    const lock = $("#devLock");
+    if (lock) lock.hidden = true;
+  }
+
+  function relockDev() {
+    devUnlocked = false;
+    const tab = $('.stab[data-stab="advanced"]');
+    if (tab) tab.hidden = true;
+  }
+
   function switchSettingsTab(tab) {
-    const target = $(`.stab[data-stab="${tab}"]`) ? tab : "general";
+    let target = $(`.stab[data-stab="${tab}"]`) ? tab : "general";
+    if (target === "advanced" && !devUnlocked) target = "general";
+    if (target !== "advanced" && devUnlocked) relockDev();
     $$(".stab").forEach((b) => { const on = b.dataset.stab === target; b.classList.toggle("on", on); b.setAttribute("aria-selected", on ? "true" : "false"); });
     $$(".stab-panel").forEach((p) => p.classList.toggle("on", p.dataset.panel === target));
     if (target === "look") updateThemeCards();
@@ -2076,8 +2112,10 @@
     closePalette();
     const overlay = $("#settings");
     if (!overlay) return;
+    if (tab === "advanced" && !devUnlocked) tab = "general";
     overlay.hidden = false;
     ui.settingsOpen = true;
+    hideDevLock();
     switchSettingsTab(tab);
     syncSettingsForm();
     loadVoices();
@@ -2093,9 +2131,51 @@
     if (!overlay || overlay.hidden) return;
     overlay.hidden = true;
     ui.settingsOpen = false;
+    hideDevLock();
+    relockDev();
     scheduleWake(300);
     const btn = $("#settingsBtn");
     if (btn) btn.focus();
+  }
+
+  function showDevLock() {
+    if (!$("#settings")) return;
+    if (!devUnlocked) openSettings("general");
+    const pass = $("#devPass");
+    const msg = $("#devMsg");
+    if (pass) pass.value = "";
+    if (msg) msg.textContent = "Enter the password.";
+    const lock = $("#devLock");
+    if (lock) lock.hidden = false;
+    setTimeout(() => { const p = $("#devPass"); if (p && devLockVisible()) p.focus(); }, 40);
+  }
+
+  function unlockDev() {
+    const pass = $("#devPass");
+    const msg = $("#devMsg");
+    if (!pass) return;
+    if (pass.value.trim() !== DEV_PASSWORD) {
+      if (msg) msg.textContent = "Wrong password.";
+      pass.value = "";
+      pass.focus();
+      return;
+    }
+    devUnlocked = true;
+    const tab = $('.stab[data-stab="advanced"]');
+    if (tab) tab.hidden = false;
+    hideDevLock();
+    switchSettingsTab("advanced");
+  }
+
+  function devTap() {
+    clearTimeout(devTapTimer);
+    devTapTimer = setTimeout(() => { devTaps = 0; }, 1400);
+    devTaps += 1;
+    if (devTaps < 7) return;
+    devTaps = 0;
+    clearTimeout(devTapTimer);
+    if (devUnlocked) switchSettingsTab("advanced");
+    else showDevLock();
   }
 
   function handleSetting(el) {
@@ -2187,7 +2267,6 @@
     cmds.push({ icon: "mic", group: "Voice", title: state && state.settings.handsFree ? "Turn hands-free off" : "Turn hands-free on", run: () => { const el = $("#setHandsFree"); if (el) { el.checked = !el.checked; handleSetting(el); } } });
     cmds.push({ icon: "stop", group: "Voice", title: "Stop speaking", run: () => stopSpeaking() });
     cmds.push({ icon: "settings", group: "App", title: "Open Settings", run: () => openSettings("general") });
-    cmds.push({ icon: "settings", group: "App", title: "Open Advanced settings", run: () => openSettings("advanced") });
     for (const t of THEMES) cmds.push({ icon: "spark", group: "Theme", title: `Theme: ${t.name}`, run: () => selectTheme(t.id) });
     return cmds;
   }
@@ -2268,6 +2347,7 @@
 
   function handleGlobalKeys(e) {
     if (e.key === "Escape") {
+      if (devLockVisible()) return;
       const palette = $("#palette");
       const settings = $("#settings");
       const history = $("#historyPanel");
@@ -2306,10 +2386,10 @@
 
   function bindEvents() {
     $("#nav")?.addEventListener("click", (e) => { const b = e.target.closest(".nav-btn[data-view]"); if (b) setView(b.dataset.view); });
-    $("#brandBtn")?.addEventListener("click", () => setView("chat"));
+    $("#brandBtn")?.addEventListener("click", () => { setView("chat"); devTap(); });
     $("#paletteBtn")?.addEventListener("click", openPalette);
     $("#settingsBtn")?.addEventListener("click", () => openSettings("general"));
-    $("#brainChip")?.addEventListener("click", () => openSettings("advanced"));
+    $("#brainChip")?.addEventListener("click", () => showDevLock());
     $("#fsBtn")?.addEventListener("click", toggleFullscreen);
     $("#chatHistoryBtn")?.addEventListener("click", (e) => { e.stopPropagation(); const hp = $("#historyPanel"); if (!hp) return; hp.hidden = !hp.hidden; if (!hp.hidden) renderHistory(); });
     $("#historyClose")?.addEventListener("click", () => { const hp = $("#historyPanel"); if (hp) hp.hidden = true; });
@@ -2436,8 +2516,10 @@
     });
 
     $("#closeSettings")?.addEventListener("click", closeSettings);
-    $("#settings")?.addEventListener("click", (e) => { if (e.target === e.currentTarget) closeSettings(); });
+    $("#settings")?.addEventListener("click", (e) => { if (e.target === e.currentTarget && !devLockVisible()) closeSettings(); });
     $("#settingsTabs")?.addEventListener("click", (e) => { const b = e.target.closest(".stab[data-stab]"); if (b) switchSettingsTab(b.dataset.stab); });
+    $("#devForm")?.addEventListener("submit", (e) => { e.preventDefault(); unlockDev(); });
+    $("#devClose")?.addEventListener("click", () => { hideDevLock(); closeSettings(); });
     bindSettingFields();
     $("#testVoiceBtn")?.addEventListener("click", () => {
       if (!speechSynth) { toast("Speech isn't available", IS_NATIVE ? "This computer doesn't offer speech in Raphael's window." : "Open Raphael in Chrome or Edge."); return; }
@@ -2488,8 +2570,7 @@
   }
 
   function startWindowPresence() {
-    if (!IS_NATIVE) return;
-    const id = WINDOW_ID || "native";
+    const id = WINDOW_ID || ("w" + Math.random().toString(36).slice(2, 10));
     const post = (path) => {
       try {
         fetch(path, {
@@ -2502,7 +2583,9 @@
     };
     post("/api/window/ping");
     setInterval(() => post("/api/window/ping"), 4000);
-    window.addEventListener("pagehide", () => post("/api/window/bye"));
+    document.addEventListener("visibilitychange", () => { if (!document.hidden) post("/api/window/ping"); });
+    window.addEventListener("pagehide", (e) => { if (!e.persisted) post("/api/window/bye"); });
+    window.addEventListener("pageshow", (e) => { if (e.persisted) post("/api/window/ping"); });
     window.addEventListener("beforeunload", () => post("/api/window/bye"));
   }
 

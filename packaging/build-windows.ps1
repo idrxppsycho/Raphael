@@ -1,5 +1,5 @@
 param(
-    [string]$Version = "2.1.0",
+    [string]$Version = "2.1.1",
     [string]$Out = "dist",
     [string]$CertPath = "",
     [string]$CertPass = "",
@@ -12,7 +12,7 @@ $Root = (Resolve-Path (Join-Path $PSScriptRoot "..")).Path
 Set-Location $Root
 
 $VStrip = $Version.TrimStart("v")
-if (-not $VStrip) { $VStrip = "2.1.0" }
+if (-not $VStrip) { $VStrip = "2.1.1" }
 
 $Entry = Join-Path $Root "packaging\raphael_entry.py"
 $UiDir = Join-Path $Root "raphael\ui"
@@ -160,7 +160,7 @@ if (-not $NoInstaller) {
         New-Item -ItemType Directory -Force -Path $work | Out-Null
         try {
             $text = Get-Content -Raw $iss
-            $text = $text.Replace('#define AppVersion "2.1.0"', "#define AppVersion `"$VStrip`"")
+            $text = $text.Replace('#define AppVersion "2.1.1"', "#define AppVersion `"$VStrip`"")
             $text = $text.Replace('#define SourcePath "dist\Raphael.exe"', "#define SourcePath `"$exe`"")
             $text = $text.Replace("OutputDir=.", "OutputDir=$OutPath")
             if (Test-Path $icon) {

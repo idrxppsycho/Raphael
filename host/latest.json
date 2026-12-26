@@ -1,8 +1,8 @@
 {
-  "version": "2.1.0",
-  "notes": "Raphael 2.1 is here: Download and install removes the old app and puts the new one in its place, Check for updates finds 2.1 right away, and Raphael.command always opens the newest copy.",
+  "version": "2.1.1",
+  "notes": "Raphael 2.1.1 opens in its own window, quits when you close that window, and keeps the developer options locked behind the 7-tap orb again.",
   "page": "https://github.com/idrxppsycho/Raphael/releases/latest",
-  "mac": "https://github.com/idrxppsycho/Raphael/releases/download/v2.1.0/Raphael.dmg",
-  "win": "https://github.com/idrxppsycho/Raphael/releases/download/v2.1.0/Raphael.exe",
-  "win_setup": "https://github.com/idrxppsycho/Raphael/releases/download/v2.1.0/RaphaelSetup.exe"
+  "mac": "https://github.com/idrxppsycho/Raphael/releases/download/v2.1.1/Raphael.dmg",
+  "win": "https://github.com/idrxppsycho/Raphael/releases/download/v2.1.1/Raphael.exe",
+  "win_setup": "https://github.com/idrxppsycho/Raphael/releases/download/v2.1.1/RaphaelSetup.exe"
 }

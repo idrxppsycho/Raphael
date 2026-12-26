@@ -771,6 +771,16 @@ html[data-theme="daylight"] .overlay { background: rgba(60, 40, 20, .25); }
   .overlay { padding: 8vh 10px 20px; }
 }
 
+.dev-lock { position: fixed; inset: 0; z-index: 120; display: flex; align-items: center; justify-content: center; padding: 24px; background: rgba(2, 4, 7, .68); backdrop-filter: blur(9px); -webkit-backdrop-filter: blur(9px); animation: fadeIn .18s ease; }
+html[data-theme="daylight"] .dev-lock { background: rgba(60, 40, 20, .25); }
+.dev-lock-card { position: relative; width: min(360px, 100%); display: flex; flex-direction: column; gap: 11px; padding: 22px; border: 1px solid var(--line-2); border-radius: 18px; background: var(--solid); box-shadow: 0 30px 80px var(--shadow-color); }
+.dev-lock-card .eyebrow { margin-bottom: 0; }
+.dev-lock-card .hint { margin: 0; }
+.dev-lock-card .inline-actions { margin: 3px 0 0; }
+.dev-lock-card .btn { flex: 1; }
+.dev-lock-x { position: absolute; top: 12px; right: 12px; }
+.quit-overlay { position: fixed; inset: 0; z-index: 999; display: flex; align-items: center; justify-content: center; padding: 24px; text-align: center; background: #03070d; color: #f0c860; font-family: var(--serif); font-size: 15px; letter-spacing: .12em; }
+
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation-duration: .001ms !important; animation-iteration-count: 1 !important; scroll-behavior: auto !important; }
 }

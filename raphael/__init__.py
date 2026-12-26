@@ -3,7 +3,7 @@
 import os as _os
 import sys as _sys
 
-__version__ = "2.1.0"
+__version__ = "2.1.1"
 APP_NAME = "Raphael"
 MODEL_NAME = "raphLLM 2.0"
 

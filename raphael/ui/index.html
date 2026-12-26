@@ -394,7 +394,7 @@
         <button class="stab" type="button" data-stab="look" role="tab">Look</button>
         <button class="stab" type="button" data-stab="apps" role="tab">Apps</button>
         <button class="stab" type="button" data-stab="data" role="tab">Data</button>
-        <button class="stab" type="button" data-stab="advanced" role="tab">Advanced</button>
+        <button class="stab" type="button" data-stab="advanced" role="tab" hidden>Advanced</button>
       </div>
       <div class="settings-body">
         <section class="stab-panel on" data-panel="general">
@@ -406,7 +406,7 @@
           </div>
           <label class="toggle"><input id="setInstant" type="checkbox"><span></span><div><strong>Handle common commands instantly</strong><small>Timers, notes, volume and simple desktop actions skip the model and answer right away.</small></div></label>
           <div class="card inset-card">
-            <div class="card-head"><h3>Raphael 2.1</h3><span class="pill" id="versionPill">2.1.0</span></div>
+            <div class="card-head"><h3>Raphael 2.1</h3><span class="pill" id="versionPill">2.1.1</span></div>
             <div class="meta-rows" id="deviceInfo"></div>
             <div class="inline-actions">
               <button class="btn ghost" id="updateBtn" type="button"><svg class="ico"><use href="#i-update"/></svg>Check for updates</button>
@@ -493,6 +493,16 @@
           <label class="field"><span>Personality</span><textarea id="setPersonality" rows="4" maxlength="2000"></textarea></label>
           <div class="callout"><strong>Local raphLLM</strong><span>Build Raphael's local model once with Ollama — a Modelfile on qwen3.5:4b, not trained weights:</span><code id="modelfileCmd">__MODELFILE_CMD__</code><button class="link-btn" id="copyModelfile" type="button"><svg class="ico"><use href="#i-copy"/></svg>Copy command</button></div>
         </section>
+      </div>
+      <div class="dev-lock" id="devLock" hidden>
+        <form class="dev-lock-card" id="devForm" role="dialog" aria-modal="true" aria-labelledby="devLockTitle">
+          <button type="button" class="icon-btn xs dev-lock-x" id="devClose" aria-label="Close"><svg class="ico"><use href="#i-close"/></svg></button>
+          <div class="eyebrow" id="devLockTitle">Developer options</div>
+          <p class="hint">This part is for whoever set up Raphael. Enter the password to open the advanced settings.</p>
+          <label class="field"><span>Password</span><input id="devPass" type="password" placeholder="Password" autocomplete="off" spellcheck="false"></label>
+          <div class="inline-actions"><button type="submit" class="btn primary" id="devUnlockBtn">Unlock</button></div>
+          <p class="hint" id="devMsg">Enter the password.</p>
+        </form>
       </div>
     </div>
   </div>

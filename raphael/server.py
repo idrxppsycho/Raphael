@@ -28,6 +28,8 @@ from .tools import Tools
 
 DEFAULT_PORT = 8765
 MAX_BODY = 8 * 1024 * 1024
+WINDOW_EMPTY_GRACE = 5.0  # seconds after the last window closes before Raphael quits
+WINDOW_STALE_AFTER = 180.0  # seconds without a ping before a dead window is forgotten
 CSP = ("default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; "
        "img-src 'self' data: blob:; font-src 'self'; connect-src 'self'; "
        "media-src 'self' data: blob:; object-src 'none'; base-uri 'none'; "
@@ -346,6 +348,9 @@ class RaphaelApp:
         self._stop_event = threading.Event()
         self._windows = {}
         self._windows_lock = threading.Lock()
+        self._seen_window = False
+        self._last_window_ping = 0.0
+        self._empty_timer = None
 
     # ---- lifecycle ----
     def _existing_instance(self, port):
@@ -399,6 +404,15 @@ class RaphaelApp:
 
     def stop(self):
         self._stop_event.set()
+        with self._windows_lock:
+            timer, self._empty_timer = self._empty_timer, None
+            self._seen_window = False
+            self._last_window_ping = 0.0
+        if timer is not None:
+            try:
+                timer.cancel()
+            except Exception:
+                pass
         httpd = self.httpd
         self.httpd = None
         if httpd is not None:
@@ -410,22 +424,60 @@ class RaphaelApp:
                 httpd.server_close()
             except Exception:
                 pass
+        # Quitting from inside the app ("close Raphael") closes its own window
+        # too, so the app does not stay open on a dead page.
+        try:
+            desktop.close()
+        except Exception:
+            pass
 
-    def wait(self):
-        self._stop_event.wait()
+    def wait(self, poll=1.0):
+        # Quit if every window vanished without a goodbye (a crashed or killed
+        # browser tab), as well as when stop() is called directly.
+        while not self._stop_event.wait(poll):
+            with self._windows_lock:
+                seen = self._seen_window
+                last = self._last_window_ping
+            if seen and last and time.time() - last > WINDOW_STALE_AFTER:
+                self.stop()
+                break
 
-    # ---- native window presence ----
-    # Each Raphael window pings while it is open. The server owner keeps the
-    # server alive while another window (a second launch) still uses it.
+    # ---- window presence ----
+    # Each Raphael window pings while it is open. Closing the last window quits
+    # Raphael, the same as saying "close Raphael".
     def window_ping(self, client_id):
+        now = time.time()
         with self._windows_lock:
-            self._windows[str(client_id)[:40]] = time.time()
+            self._windows[str(client_id)[:40]] = now
+            self._seen_window = True
+            self._last_window_ping = now
+            timer, self._empty_timer = self._empty_timer, None
+        if timer is not None:
+            try:
+                timer.cancel()
+            except Exception:
+                pass
 
     def window_bye(self, client_id):
         with self._windows_lock:
             self._windows.pop(str(client_id)[:40], None)
+            arm = not self._windows and self._seen_window and self._empty_timer is None
+            if arm:
+                timer = threading.Timer(WINDOW_EMPTY_GRACE, self._stop_if_no_windows)
+                timer.daemon = True
+                self._empty_timer = timer
+        if arm:
+            timer.start()
 
-    def window_count(self, fresh=30.0):
+    def _stop_if_no_windows(self):
+        with self._windows_lock:
+            self._empty_timer = None
+            empty = not self._windows
+            seen = self._seen_window
+        if empty and seen:
+            self.stop()
+
+    def window_count(self, fresh=WINDOW_STALE_AFTER):
         now = time.time()
         with self._windows_lock:
             for key in [k for k, seen in self._windows.items() if now - seen > fresh]:

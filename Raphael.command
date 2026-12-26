@@ -7,7 +7,7 @@ if ! command -v python3 >/dev/null 2>&1; then
   exit 1
 fi
 
-# The newest Raphael wins: an installed app if it is newer than this folder, otherwise this folder.
+# The newest Raphael wins. An installed app wins a tie with this folder, so it opens in its own window.
 SRC_VER="$(python3 -c 'import raphael; print(raphael.__version__)' 2>/dev/null || echo 0.0.0)"
 BEST_APP=""
 BEST_VER="$SRC_VER"
@@ -19,7 +19,7 @@ for app in "$HOME/Applications/Raphael.app" "/Applications/Raphael.app" "$PWD/di
   [ -d "$app" ] || continue
   v="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' "$app/Contents/Info.plist" 2>/dev/null || true)"
   case "$v" in ''|*[!0-9.]*) continue ;; esac
-  if ver_gt "$v" "$BEST_VER"; then
+  if ver_gt "$v" "$BEST_VER" || { [ -z "$BEST_APP" ] && [ "$v" = "$BEST_VER" ]; }; then
     BEST_VER="$v"
     BEST_APP="$app"
   fi
