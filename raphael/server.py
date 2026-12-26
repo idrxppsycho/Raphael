@@ -7,8 +7,6 @@ import os
 import platform
 import re
 import secrets
-import shutil
-import subprocess
 import sys
 import threading
 import time
@@ -19,7 +17,7 @@ import webbrowser
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
-from . import MODEL_NAME, __version__, bridge, instant, mail, web
+from . import MODEL_NAME, __version__, bridge, desktop, instant, mail, web
 from .brain import Brain
 from .config import DEFAULT_SETTINGS, VIEWS
 from .store import Store
@@ -35,6 +33,7 @@ STATIC_FILES = {
     "/style.css": ("style.css", "text/css; charset=utf-8"),
     "/app.js": ("app.js", "application/javascript; charset=utf-8"),
     "/orb.js": ("orb.js", "application/javascript; charset=utf-8"),
+    "/aura.js": ("aura.js", "application/javascript; charset=utf-8"),
 }
 YES_RE = re.compile(r"^(yes|yeah|yep|yup|sure|okay|ok|do it|go ahead|send it|confirm|yes please|sounds good|please do)\b[!. ]*$", re.I)
 NO_RE = re.compile(r"^(no|nope|nah|cancel|don't|dont|do not|stop|never ?mind|no thanks|not now)\b[!. ]*$", re.I)
@@ -97,6 +96,8 @@ class RaphaelApp:
         self.url = ""
         self.existing = False
         self._stop_event = threading.Event()
+        self._windows = {}
+        self._windows_lock = threading.Lock()
 
     # ---- lifecycle ----
     def _existing_instance(self, port):
@@ -141,35 +142,10 @@ class RaphaelApp:
         return self.url
 
     def _open_browser(self):
-        url = self.url
-        if sys.platform == "darwin":
-            for app in ("Google Chrome", "Microsoft Edge", "Brave Browser", "Chromium"):
-                if Path("/Applications/%s.app" % app).is_dir() and shutil.which("open"):
-                    code, _, _ = bridge._run(["open", "-a", app, url], timeout=8)
-                    if code == 0:
-                        return
-        elif os.name == "nt":
-            local = os.environ.get("LOCALAPPDATA", "")
-            pf = os.environ.get("PROGRAMFILES", "")
-            pf86 = os.environ.get("PROGRAMFILES(X86)", "")
-            candidates = [
-                os.path.join(pf, "Google", "Chrome", "Application", "chrome.exe"),
-                os.path.join(pf86, "Google", "Chrome", "Application", "chrome.exe"),
-                os.path.join(local, "Google", "Chrome", "Application", "chrome.exe"),
-                os.path.join(pf86, "Microsoft", "Edge", "Application", "msedge.exe"),
-                os.path.join(pf, "Microsoft", "Edge", "Application", "msedge.exe"),
-                shutil.which("chrome.exe") or "", shutil.which("msedge.exe") or "",
-            ]
-            flags = getattr(subprocess, "CREATE_NEW_PROCESS_GROUP", 0) | getattr(subprocess, "DETACHED_PROCESS", 0)
-            for exe in candidates:
-                if exe and Path(exe).is_file():
-                    try:
-                        subprocess.Popen([exe, url], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, creationflags=flags)
-                        return
-                    except OSError:
-                        pass
+        # Used only when the app window is unavailable (source runs without
+        # pywebview, or --browser was passed). The built apps use Raphael's own window.
         try:
-            webbrowser.open(url, new=2)
+            webbrowser.open(self.url, new=2)
         except Exception:
             pass
 
@@ -189,6 +165,28 @@ class RaphaelApp:
 
     def wait(self):
         self._stop_event.wait()
+
+    # ---- native window presence ----
+    # Each Raphael window pings while it is open. The server owner keeps the
+    # server alive while another window (a second launch) still uses it.
+    def window_ping(self, client_id):
+        with self._windows_lock:
+            self._windows[str(client_id)[:40]] = time.time()
+
+    def window_bye(self, client_id):
+        with self._windows_lock:
+            self._windows.pop(str(client_id)[:40], None)
+
+    def window_count(self, fresh=30.0):
+        now = time.time()
+        with self._windows_lock:
+            for key in [k for k, seen in self._windows.items() if now - seen > fresh]:
+                del self._windows[key]
+            return len(self._windows)
+
+    def wait_for_windows(self, poll=0.4):
+        while self.window_count() > 0:
+            time.sleep(poll)
 
     # ---- pages ----
     def _modelfile_cmd(self):
@@ -214,7 +212,7 @@ class RaphaelApp:
             with urllib.request.urlopen(req, timeout=6) as res:
                 data = json.loads(res.read(300000).decode("utf-8", "replace"))
         except Exception:
-            return {"ok": False, "error": "I couldn't check for updates right now. Try again in a bit."}
+            return {"ok": False, "error": "Update check failed. Try again."}
         if not isinstance(data, dict) or not data.get("version"):
             return {"ok": False, "error": "The update service sent back something unexpected."}
         latest = str(data.get("version"))
@@ -239,7 +237,7 @@ class RaphaelApp:
         last_user = next((m["content"].strip() for m in reversed(clean) if m["role"] == "user"), "")
         view = payload.get("view") if payload.get("view") in VIEWS else "chat"
         if not last_user:
-            return {"ok": False, "say": "I didn't catch that. Say it again?", "error": "empty", "actions": [], "state": self.store.public()}
+            return {"ok": False, "say": "No message received. Send it again.", "error": "empty", "actions": [], "state": self.store.public()}
 
         pending = self.tools.latest_pending()
         if pending and len(last_user) <= 48:
@@ -250,7 +248,7 @@ class RaphaelApp:
                 approve = False
             if approve is not None:
                 result = self.tools.confirm(pending["id"], approve)
-                out = {"ok": bool(result.get("ok", True)), "say": result.get("say") or ("Done." if approve else "Okay, I won't."),
+                out = {"ok": bool(result.get("ok", True)), "say": result.get("say") or ("Done." if approve else "Cancelled."),
                        "actions": [result["action"]] if result.get("action") else [], "state": self.store.public()}
                 if result.get("expired"):
                     out["error"] = "expired"
@@ -438,7 +436,8 @@ class Handler(BaseHTTPRequestHandler):
             if not self._auth_ok():
                 return self._unauthorized()
             if path not in ("/api/state", "/api/settings", "/api/gmail", "/api/gmail/test", "/api/chat",
-                            "/api/confirm", "/api/restore", "/api/reset"):
+                            "/api/confirm", "/api/restore", "/api/reset",
+                            "/api/window/ping", "/api/window/bye"):
                 return self._bad(404, "Unknown endpoint.")
             payload = self._read_json()
             return self._post_api(path, payload)
@@ -466,7 +465,7 @@ class Handler(BaseHTTPRequestHandler):
             try:
                 info = bridge.system_info()
             except Exception:
-                info = {"ok": False, "error": "I couldn't read the system info just now."}
+                info = {"ok": False, "error": "System info failed."}
             return self._json(200, info)
         if path == "/api/weather":
             city = (query.get("city") or [""])[0].strip()
@@ -479,7 +478,7 @@ class Handler(BaseHTTPRequestHandler):
             except web.WebError as e:
                 return self._json(200, {"ok": False, "error": str(e)})
             except Exception:
-                return self._json(200, {"ok": False, "error": "I couldn't read the sky just now."})
+                return self._json(200, {"ok": False, "error": "Weather lookup failed."})
         if path == "/api/update":
             return self._json(200, app.check_update())
         if path == "/api/backup":
@@ -488,6 +487,16 @@ class Handler(BaseHTTPRequestHandler):
 
     def _post_api(self, path, payload):
         app = self.app
+        if path == "/api/window/ping":
+            wid = payload.get("id")
+            if isinstance(wid, str) and wid:
+                app.window_ping(wid)
+            return self._json(200, {"ok": True, "windows": app.window_count()})
+        if path == "/api/window/bye":
+            wid = payload.get("id")
+            if isinstance(wid, str) and wid:
+                app.window_bye(wid)
+            return self._json(200, {"ok": True, "windows": app.window_count()})
         if path == "/api/state":
             state = app.store.update_collections(payload)
             return self._json(200, {"ok": True, "state": state})
@@ -550,7 +559,8 @@ def main(argv=None):
     parser = argparse.ArgumentParser(prog="raphael", description="Raphael 2.0 local assistant")
     parser.add_argument("--port", type=int, default=_default_port(), help="Local port (0 picks a free one)")
     parser.add_argument("--data-dir", default=None, help="Folder for Raphael's local data")
-    parser.add_argument("--no-browser", action="store_true", help="Do not open the browser automatically")
+    parser.add_argument("--no-browser", action="store_true", help="Run the local server without opening the app window or a browser")
+    parser.add_argument("--browser", action="store_true", help="Open the HUD in your web browser instead of Raphael's own window")
     parser.add_argument("--version", action="store_true", help="Print the version and exit")
     args = parser.parse_args(argv)
     if args.version:
@@ -561,7 +571,7 @@ def main(argv=None):
             pass
         return 0
     app = RaphaelApp(data_dir=args.data_dir)
-    app.start(port=args.port, open_browser=not args.no_browser)
+    app.start(port=args.port, open_browser=False)
     try:
         if sys.stdout is not None:
             if app.existing:
@@ -570,8 +580,22 @@ def main(argv=None):
                 print("Raphael %s is running at %s" % (__version__, app.url), flush=True)
     except Exception:
         pass
-    if app.existing:
-        return 0
+    if not args.no_browser and not args.browser and desktop.available():
+        wid = secrets.token_hex(6)
+        if desktop.open_window(app.url, data_dir=str(app.store.dir), window_id=wid):
+            if app.existing:
+                return 0
+            app.window_bye(wid)
+            app.wait_for_windows()
+            app.stop()
+            return 0
+    if args.no_browser:
+        if app.existing:
+            return 0
+    else:
+        app._open_browser()
+        if app.existing:
+            return 0
     try:
         app.wait()
     except KeyboardInterrupt:

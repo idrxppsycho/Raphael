@@ -183,7 +183,7 @@ footer a{color:var(--dim); text-decoration:none; border-bottom:1px solid var(--l
     </div>
     <div class="eyebrow">Raphael 2.0 &middot; hosted gateway</div>
     <h1>raphLLM is <em>awake</em>.</h1>
-    <p class="lede">A warm mind. <b>raphLLM 2.0 is a hosted upstream with __FALLBACK_PHRASE__, or a local Ollama Modelfile built on qwen3.5:4b.</b> It is not trained weights yet &mdash; a weight-trained raphLLM is the goal one day.</p>
+    <p class="lede">A direct mind. <b>raphLLM 2.0 is a hosted upstream with __FALLBACK_PHRASE__, or a local Ollama Modelfile built on qwen3.5:4b.</b> It is not trained weights yet &mdash; a weight-trained raphLLM is the goal one day.</p>
     <div class="pill" id="status" role="status" aria-live="polite"><span class="dot"></span>Checking the line</div>
     <p class="quota-note">Free hosted models share a daily cap. If every engine is rate-limited, switch to Local mode in Settings &rarr; Advanced.</p>
   </header>

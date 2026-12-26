@@ -1,24 +1,46 @@
+/* Raphael's orb: the classic golden light, wrapped in rotating ring text. */
 (() => {
-  const STATES = new Set(["idle", "listening", "thinking", "speaking"]);
+  "use strict";
 
-  function rgba(color, alpha) {
-    const c = String(color || "").trim();
-    let m = c.match(/^#([0-9a-f]{3})$/i);
-    if (m) {
-      const [r, g, b] = m[1].split("").map((x) => parseInt(x + x, 16));
-      return `rgba(${r},${g},${b},${alpha})`;
-    }
-    m = c.match(/^#([0-9a-f]{6})$/i);
+  const STATES = new Set(["idle", "listening", "thinking", "speaking"]);
+  const PHRASE = "RAPHAEL · DEUS SANAT · LUX ETERNA · ";
+  const MATH_FONT = "'Cambria Math','STIX Two Math','STIXGeneral','Apple Symbols','Segoe UI Symbol',serif";
+  const PLAIN_FONT = "Georgia,'Times New Roman',serif";
+  const FRAKTUR_A = String.fromCodePoint(0x1D56C);
+  const FRAKTUR_B = String.fromCodePoint(0x1D586 + 8);
+
+  function parseColor(value) {
+    const text = String(value || "").trim();
+    let m = text.match(/^#([0-9a-f]{3})$/i);
+    if (m) return m[1].split("").map((x) => parseInt(x + x, 16));
+    m = text.match(/^#([0-9a-f]{6})$/i);
     if (m) {
       const n = parseInt(m[1], 16);
-      return `rgba(${(n >> 16) & 255},${(n >> 8) & 255},${n & 255},${alpha})`;
+      return [(n >> 16) & 255, (n >> 8) & 255, n & 255];
     }
-    m = c.match(/^rgba?\(([^)]+)\)$/i);
+    m = text.match(/^rgba?\(([^)]+)\)$/i);
     if (m) {
       const p = m[1].split(/[,\s/]+/).filter(Boolean).map(Number);
-      if (p.length >= 3) return `rgba(${p[0]},${p[1]},${p[2]},${alpha})`;
+      if (p.length >= 3) return [p[0], p[1], p[2]];
     }
-    return `rgba(240,90,90,${alpha})`;
+    return [240, 200, 96];
+  }
+
+  function rgba(color, alpha) {
+    const c = Array.isArray(color) ? color : parseColor(color);
+    const a = Math.max(0, Math.min(1, alpha));
+    return `rgba(${Math.round(c[0])},${Math.round(c[1])},${Math.round(c[2])},${a.toFixed(3)})`;
+  }
+
+  function mix(p, q, k) {
+    return [p[0] + (q[0] - p[0]) * k, p[1] + (q[1] - p[1]) * k, p[2] + (q[2] - p[2]) * k];
+  }
+
+  function frakturize(text) {
+    return [...text].map((ch) => {
+      const code = ch.charCodeAt(0);
+      return code >= 65 && code <= 90 ? String.fromCodePoint(0x1D56C + code - 65) : ch;
+    }).join("");
   }
 
   class RaphaelOrb {
@@ -35,26 +57,17 @@
       this.w = 0;
       this.h = 0;
       this.dpr = 1;
+      this.R = 40;
       this.palette = {};
-      this.particles = Array.from({ length: 54 }, (_, i) => ({
-        a: (i / 54) * Math.PI * 2 + Math.sin(i * 2.7) * 0.5,
-        b: 0.92 + ((i * 37) % 100) / 100 * 0.62,
-        r: 0.8 + ((i * 53) % 100) / 100 * 1.5,
-        s: 0.7 + ((i * 29) % 100) / 100 * 1.4,
-        z: Math.sin(i * 1.9) * 0.9,
-      }));
-      this.sparks = Array.from({ length: 9 }, (_, i) => ({
-        o: i / 9 * Math.PI * 2,
-        r: 1.28 + (i % 3) * 0.11,
-        s: 0.5 + (i % 4) * 0.18,
-        size: 1.2 + (i % 3) * 0.55,
-      }));
+      this.rings = [];
+      this.fraktur = false;
+      this.light = false;
       this.reduce = window.matchMedia ? window.matchMedia("(prefers-reduced-motion: reduce)") : null;
       if (this.reduce && this.reduce.addEventListener) {
         this.reduce.addEventListener("change", () => {
           if (this.reduce.matches && this.running) this.stop();
           if (!this.reduce.matches && this.animated) this.start();
-          this.render(0);
+          this.render();
         });
       }
       if (window.ResizeObserver) {
@@ -66,43 +79,115 @@
       document.addEventListener("visibilitychange", () => {
         if (document.hidden) this.stop();
         else if (this.animated && !(this.reduce && this.reduce.matches)) this.start();
-        this.render(0);
+        this.render();
       });
-      this.setTheme();
+      this.readTheme();
       this.resize();
     }
 
     get colors() { return this.palette; }
 
-    setTheme() {
+    readTheme() {
       const cs = getComputedStyle(document.documentElement);
       const pick = (name, fallback) => (cs.getPropertyValue(name) || "").trim() || fallback;
       this.palette = {
-        orb1: pick("--orb-1", "#ff6b57"),
-        orb2: pick("--orb-2", "#ffb25c"),
-        orb3: pick("--orb-3", "#7d4bff"),
-        accent: pick("--accent", "#f05a5a"),
-        accent2: pick("--accent-2", "#f2c66d"),
-        text: pick("--text", "#f5efe4"),
-        track: pick("--track", "rgba(255,255,255,.09)"),
+        orb1: pick("--orb-1", "#f0c860"),
+        orb2: pick("--orb-2", "#fff0b8"),
+        orb3: pick("--orb-3", "#d98a1f"),
+        accent: pick("--accent", "#f0c860"),
+        accent2: pick("--accent-2", "#ffe3a1"),
+        deep: pick("--accent-deep", "#d98a1f"),
+        ring2: pick("--ring-2", "#6fe3c4"),
+        bg: pick("--bg", "#03070d"),
+        text: pick("--text", "#f8f0dc"),
       };
-      this.render(0);
+      const bg = parseColor(this.palette.bg);
+      this.light = (0.2126 * bg[0] + 0.7152 * bg[1] + 0.0722 * bg[2]) > 140;
+      this.fraktur = this.detectFraktur();
+    }
+
+    detectFraktur() {
+      const ctx = this.ctx;
+      if (!ctx) return false;
+      try {
+        ctx.save();
+        ctx.font = "24px " + MATH_FONT;
+        const ok = ctx.measureText(FRAKTUR_A).width !== ctx.measureText(FRAKTUR_B).width;
+        ctx.restore();
+        return ok;
+      } catch (_) {
+        return false;
+      }
+    }
+
+    makeRing(radius, px, fill, glow, density) {
+      const size = Math.ceil((radius + px * 1.7) * 2);
+      const sprite = document.createElement("canvas");
+      sprite.width = sprite.height = Math.ceil(size * density);
+      const x = sprite.getContext("2d");
+      x.scale(density, density);
+      x.translate(size / 2, size / 2);
+      const chars = [...(this.fraktur ? frakturize(PHRASE) : PHRASE)];
+      const count = Math.max(20, Math.floor((2 * Math.PI * radius) / Math.max(1, px * 0.78)));
+      x.font = `${px}px ${this.fraktur ? MATH_FONT : PLAIN_FONT}`;
+      x.textAlign = "center";
+      x.textBaseline = "middle";
+      x.fillStyle = rgba(fill, 0.95);
+      x.strokeStyle = rgba(mix(fill, [255, 246, 224], 0.45), this.light ? 0.45 : 0.42);
+      x.lineWidth = Math.max(0.4, px * 0.03);
+      x.shadowColor = rgba(glow, this.light ? 0.28 : 0.85);
+      x.shadowBlur = px * (this.light ? 0.16 : 0.42);
+      for (let i = 0; i < count; i++) {
+        x.save();
+        x.rotate((i / count) * Math.PI * 2);
+        x.translate(0, -radius);
+        const ch = chars[i % chars.length];
+        x.fillText(ch, 0, 0);
+        x.strokeText(ch, 0, 0);
+        x.restore();
+      }
+      return { c: sprite, size };
+    }
+
+    buildRings() {
+      if (!this.ctx) return;
+      const w = this.w || 260;
+      const h = this.h || w;
+      const R = Math.max(9, Math.min(w, h) * 0.17);
+      this.R = R;
+      const c = this.palette;
+      const density = Math.min(Math.max(this.dpr || 1, 1), 2);
+      const L = this.light;
+      const gold = mix(parseColor(c.accent), parseColor(c.deep), L ? 0.5 : 0.4);
+      const teal = parseColor(c.ring2);
+      const bg = parseColor(c.bg);
+      this.rings = [
+        {
+          s: this.makeRing(R * 1.78, R * 0.3, gold, L ? mix(parseColor(c.deep), bg, 0.4) : parseColor(c.orb3), density),
+          spd: 0.16, dir: 1, a: L ? 0.96 : 0.92,
+        },
+        {
+          s: this.makeRing(R * 2.42, R * 0.155, L ? mix(teal, bg, 0.12) : teal, L ? mix(teal, bg, 0.55) : mix(teal, bg, 0.4), density),
+          spd: 0.1, dir: -1, a: L ? 0.76 : 0.56,
+        },
+      ];
+    }
+
+    setTheme() {
+      this.readTheme();
+      this.buildRings();
+      this.render();
     }
 
     setAnimated(on) {
       this.animated = !!on;
-      if (this.animated) this.start();
-      else { this.stop(); this.render(0); }
+      if (this.animated && !(this.reduce && this.reduce.matches)) this.start();
+      else { this.stop(); this.render(); }
     }
 
     setState(next) {
       this.state = STATES.has(next) ? next : "idle";
-      if (!this.running) this.render(0);
-    }
-
-    setLevel(value) {
-      this.level = Math.max(0, Math.min(1, Number(value) || 0));
-      if (!this.running) this.render(0);
+      if (!this.running) this.render();
     }
 
     resize() {
@@ -114,7 +199,9 @@
       this.canvas.width = Math.round(this.w * this.dpr);
       this.canvas.height = Math.round(this.h * this.dpr);
       this.ctx.setTransform(this.dpr, 0, 0, this.dpr, 0, 0);
-      this.render(0);
+      this.readTheme();
+      this.buildRings();
+      this.render();
     }
 
     start() {
@@ -137,13 +224,8 @@
       this.t += dt;
       const target = this.state === "idle" ? 0 : this.level;
       this.level += (target - this.level) * Math.min(1, dt * 6);
-      if (this.state === "idle") {
-        for (let i = 0; i < this.particles.length; i++) this.particles[i].a += dt * 0.06 * this.particles[i].s;
-      } else {
-        const speed = this.state === "thinking" ? 0.55 : this.state === "listening" ? 0.26 : 0.34;
-        for (let i = 0; i < this.particles.length; i++) this.particles[i].a += dt * speed * this.particles[i].s;
-      }
-      this.render(dt);
+      if (this.state === "listening" && !this.level) this.level = 0.35;
+      this.render();
       this.raf = requestAnimationFrame((n) => this.frame(n));
     }
 
@@ -153,155 +235,159 @@
       if (!ctx || !w || !h) return;
       ctx.clearRect(0, 0, w, h);
       const cx = w / 2, cy = h / 2;
-      const base = Math.min(w, h) * 0.245;
-      const c = this.colors;
+      const R = this.R || Math.min(w, h) * 0.17;
+      const c = this.palette;
       const state = this.state;
       const t = this.t;
-      const breathe = 1 + Math.sin(t * (state === "thinking" ? 3.2 : 1.7)) * 0.018;
-      const pulse = state === "listening" ? 1 + Math.sin(t * 4.2) * 0.035 : state === "speaking" ? 1 + this.level * 0.075 + Math.sin(t * 9) * 0.012 : breathe;
-      const R = base * pulse;
-      const energy = state === "thinking" ? 1 : state === "listening" ? Math.max(0.55, this.level + 0.35) : state === "speaking" ? 0.55 + this.level * 0.45 : 0.42;
+      const energy = state === "thinking" ? 1 : state === "listening" ? Math.max(0.55, this.level + 0.4)
+        : state === "speaking" ? 0.55 + this.level * 0.45 : 0.42;
+      const pulse = state === "listening" ? 1 + Math.sin(t * 4.2) * 0.03
+        : state === "speaking" ? 1 + this.level * 0.07 + Math.sin(t * 9) * 0.01
+        : 1 + Math.sin(t * (state === "thinking" ? 3 : 1.6)) * 0.02;
+      const rr = R * pulse;
+      const L = this.light;
+      const blend = L ? "source-over" : "lighter";
 
       ctx.save();
-      ctx.globalCompositeOperation = "lighter";
-      const glowR = R * (2.35 + energy * 0.25);
-      const glow = ctx.createRadialGradient(cx, cy, R * 0.25, cx, cy, glowR);
-      glow.addColorStop(0, rgba(c.orb1, 0.34 + energy * 0.08));
-      glow.addColorStop(0.45, rgba(c.orb3, 0.13 + energy * 0.04));
-      glow.addColorStop(1, rgba(c.orb3, 0));
-      ctx.fillStyle = glow;
+      ctx.globalCompositeOperation = blend;
+
+      /* halo */
+      const haloR = rr * 2.2;
+      const halo = ctx.createRadialGradient(cx, cy, rr * 0.4, cx, cy, haloR);
+      halo.addColorStop(0, rgba(c.orb1, (L ? 0.18 : 0.26) + energy * (L ? 0.08 : 0.12)));
+      halo.addColorStop(0.55, rgba(c.deep, (L ? 0.06 : 0.1) + energy * 0.05));
+      halo.addColorStop(1, rgba(c.deep, 0));
+      ctx.fillStyle = halo;
       ctx.beginPath();
-      ctx.arc(cx, cy, glowR, 0, Math.PI * 2);
+      ctx.arc(cx, cy, haloR, 0, Math.PI * 2);
       ctx.fill();
 
-      if (state === "listening") {
-        for (let i = 0; i < 3; i++) {
-          const p = ((t * 0.55 + i / 3) % 1);
-          const rr = R * (1.12 + p * 0.85);
-          ctx.strokeStyle = rgba(c.accent2, (1 - p) * 0.32);
-          ctx.lineWidth = 1.1;
-          ctx.beginPath();
-          ctx.arc(cx, cy, rr, 0, Math.PI * 2);
-          ctx.stroke();
-        }
-      }
-
-      const rotBase = state === "thinking" ? t * 1.5 : state === "listening" ? t * 0.7 : state === "speaking" ? t * 0.9 : t * 0.22;
-      ctx.save();
-      ctx.translate(cx, cy);
-      ctx.rotate(rotBase);
-      ctx.strokeStyle = rgba(c.accent2, 0.34);
-      ctx.lineWidth = 1.2;
-      const ringR = R * 1.52;
-      for (let i = 0; i < 3; i++) {
+      /* thin light rays */
+      ctx.lineWidth = 1;
+      for (let g = 0; g < 4; g++) {
+        ctx.strokeStyle = rgba(L ? c.deep : c.accent2, ((L ? 0.2 : 0.1) + (L ? 0.16 : 0.14) * energy) * (0.72 + 0.28 * Math.sin(t * 1.8 + g * 1.7)));
         ctx.beginPath();
-        ctx.arc(0, 0, ringR, i * (Math.PI * 2 / 3) + 0.18, i * (Math.PI * 2 / 3) + 0.66);
+        for (let i = g; i < 40; i += 4) {
+          const a = (i / 40) * Math.PI * 2 + t * (state === "thinking" ? 0.34 : 0.1) + i * 0.37;
+          ctx.moveTo(cx + Math.cos(a) * rr * 1.42, cy + Math.sin(a) * rr * 1.42);
+          ctx.lineTo(cx + Math.cos(a) * rr * 2.02, cy + Math.sin(a) * rr * 2.02);
+        }
         ctx.stroke();
       }
-      ctx.strokeStyle = rgba(c.orb2, 0.22);
-      ctx.setLineDash([2, 7]);
-      ctx.beginPath();
-      ctx.arc(0, 0, R * 1.72, 0, Math.PI * 2);
-      ctx.stroke();
-      ctx.setLineDash([]);
-      if (state === "thinking") {
-        ctx.strokeStyle = rgba(c.accent2, 0.55);
-        for (let i = 0; i < 12; i++) {
-          const a = i * Math.PI / 6;
-          const r1 = R * 1.74, r2 = R * (i % 3 === 0 ? 1.86 : 1.8);
-          ctx.beginPath();
-          ctx.moveTo(Math.cos(a) * r1, Math.sin(a) * r1);
-          ctx.lineTo(Math.cos(a) * r2, Math.sin(a) * r2);
-          ctx.stroke();
-        }
-      }
-      ctx.restore();
 
-      ctx.save();
-      ctx.translate(cx, cy);
-      ctx.rotate(-rotBase * 0.62);
-      ctx.strokeStyle = rgba(c.orb1, 0.35);
-      ctx.lineWidth = 1;
-      ctx.beginPath();
-      ctx.ellipse(0, 0, R * 1.32, R * 0.46, 0.55, 0, Math.PI * 2);
-      ctx.stroke();
-      ctx.strokeStyle = rgba(c.orb3, 0.3);
-      ctx.beginPath();
-      ctx.ellipse(0, 0, R * 1.36, R * 0.4, -0.72, 0, Math.PI * 2);
-      ctx.stroke();
-      ctx.restore();
-
-      for (const s of this.sparks) {
-        const a = s.o + t * s.s * (state === "thinking" ? 1.9 : 0.5);
-        const rr = R * s.r;
-        const x = cx + Math.cos(a) * rr;
-        const y = cy + Math.sin(a) * rr * 0.72;
-        const alpha = 0.35 + 0.35 * Math.sin(a * 2 + t * 2);
-        ctx.fillStyle = rgba(c.accent2, Math.max(0.12, alpha * energy + 0.12));
+      /* concentric circles */
+      for (const m of [1.28, 1.56, 2.12, 2.62]) {
+        ctx.strokeStyle = rgba(L ? c.deep : c.accent, (m < 2 ? (L ? 0.3 : 0.22) : (L ? 0.18 : 0.13)) * (0.5 + energy * 0.5));
         ctx.beginPath();
-        ctx.arc(x, y, s.size, 0, Math.PI * 2);
-        ctx.fill();
+        ctx.arc(cx, cy, rr * m, 0, Math.PI * 2);
+        ctx.stroke();
       }
 
-      for (const p of this.particles) {
-        const depth = (Math.sin(p.z + t * 0.45 + p.a) + 1) / 2;
-        const x = cx + Math.cos(p.a) * R * p.b;
-        const y = cy + Math.sin(p.a) * R * p.b * 0.62;
-        const size = p.r * (0.55 + depth * 0.65);
-        ctx.fillStyle = rgba(depth > 0.55 ? c.orb2 : c.orb3, 0.12 + depth * 0.32 * (0.55 + energy * 0.55));
-        ctx.beginPath();
-        ctx.arc(x, y, size, 0, Math.PI * 2);
-        ctx.fill();
+      /* rotating text rings wrapped around the orb */
+      const spin = state === "thinking" ? 3.1 : state === "listening" ? 1.7 : state === "speaking" ? 1.9 : 1;
+      for (const ring of this.rings) {
+        ctx.save();
+        ctx.translate(cx, cy);
+        ctx.rotate(t * ring.spd * ring.dir * spin);
+        ctx.globalAlpha = ring.a * (L ? 0.88 + 0.12 * energy : 0.55 + 0.45 * energy);
+        ctx.drawImage(ring.s.c, -ring.s.size / 2, -ring.s.size / 2, ring.s.size, ring.s.size);
+        ctx.restore();
       }
-      ctx.restore();
+      ctx.globalAlpha = 1;
 
-      ctx.save();
-      const sx = cx - R * 0.34, sy = cy - R * 0.36;
-      const sphere = ctx.createRadialGradient(sx, sy, R * 0.05, cx + R * 0.08, cy + R * 0.1, R * 1.16);
-      sphere.addColorStop(0, "#fff8ea");
-      sphere.addColorStop(0.14, c.orb2);
-      sphere.addColorStop(0.48, c.orb1);
-      sphere.addColorStop(0.82, c.orb3);
-      sphere.addColorStop(1, rgba(c.orb3, 0.26));
+      /* the orb itself: a warm shaded sphere with an inner burst, like the first Raphael */
+      ctx.globalCompositeOperation = "source-over";
+      const sphere = ctx.createRadialGradient(cx - rr * 0.3, cy - rr * 0.34, rr * 0.03, cx + rr * 0.06, cy + rr * 0.1, rr * 1.08);
+      if (L) {
+        sphere.addColorStop(0, "#fff1c8");
+        sphere.addColorStop(0.2, c.orb2);
+        sphere.addColorStop(0.55, c.orb1);
+        sphere.addColorStop(0.88, c.orb3);
+        sphere.addColorStop(1, rgba(mix(parseColor(c.orb3), [70, 36, 10], 0.3), 1));
+      } else {
+        sphere.addColorStop(0, "#fffbe9");
+        sphere.addColorStop(0.18, c.orb2);
+        sphere.addColorStop(0.5, c.orb1);
+        sphere.addColorStop(0.84, c.orb3);
+        sphere.addColorStop(1, rgba(mix(parseColor(c.orb3), [18, 10, 2], 0.45), 1));
+      }
       ctx.fillStyle = sphere;
-      ctx.shadowColor = rgba(c.orb1, 0.65);
-      ctx.shadowBlur = R * 0.55 * (0.7 + energy * 0.5);
+      ctx.shadowColor = rgba(c.orb1, L ? 0.3 : 0.5 + energy * 0.15);
+      ctx.shadowBlur = rr * (L ? 0.2 : 0.3 + energy * 0.16);
       ctx.beginPath();
-      ctx.arc(cx, cy, R, 0, Math.PI * 2);
+      ctx.arc(cx, cy, rr, 0, Math.PI * 2);
       ctx.fill();
       ctx.shadowBlur = 0;
-      const rim = ctx.createRadialGradient(cx, cy, R * 0.82, cx, cy, R);
-      rim.addColorStop(0, rgba(c.orb3, 0));
-      rim.addColorStop(1, rgba("#000000", 0.24));
-      ctx.fillStyle = rim;
+
+      ctx.save();
       ctx.beginPath();
-      ctx.arc(cx, cy, R, 0, Math.PI * 2);
+      ctx.arc(cx, cy, rr * 1.01, 0, Math.PI * 2);
+      ctx.clip();
+      ctx.globalCompositeOperation = blend;
+      for (let g = 0; g < 4; g++) {
+        ctx.strokeStyle = rgba(g < 2 ? c.orb2 : (L ? c.deep : c.accent2), (L ? 0.2 : 0.16) + 0.28 * Math.abs(Math.sin(g * 1.7 + t * 1.4)) + energy * 0.1);
+        ctx.lineWidth = Math.max(0.8, rr * 0.014);
+        ctx.beginPath();
+        for (let i = g; i < 56; i += 4) {
+          const a = i * 2.399 + t * 0.12;
+          const l = rr * (0.2 + 0.68 * ((Math.sin(i * 12.9 + t * 1.5) + 1) / 2));
+          ctx.moveTo(cx + Math.cos(a) * rr * 0.05, cy + Math.sin(a) * rr * 0.05);
+          ctx.lineTo(cx + Math.cos(a) * l, cy + Math.sin(a) * l);
+        }
+        ctx.stroke();
+      }
+      const core = ctx.createRadialGradient(cx, cy, 0, cx, cy, rr * 0.4);
+      core.addColorStop(0, L ? "rgba(255,244,214,.55)" : "rgba(255,250,226,.8)");
+      core.addColorStop(0.55, L ? "rgba(255,226,140,.2)" : "rgba(255,226,140,.3)");
+      core.addColorStop(1, "rgba(255,222,128,0)");
+      ctx.fillStyle = core;
+      ctx.beginPath();
+      ctx.arc(cx, cy, rr * 0.4, 0, Math.PI * 2);
       ctx.fill();
-      const hl = ctx.createRadialGradient(cx - R * 0.38, cy - R * 0.42, 0, cx - R * 0.38, cy - R * 0.42, R * 0.42);
-      hl.addColorStop(0, "rgba(255,255,255,.55)");
+      ctx.restore();
+
+      ctx.strokeStyle = rgba(mix(parseColor(c.orb3), [20, 10, 2], L ? 0.25 : 0.3), L ? 0.5 : 0.55);
+      ctx.lineWidth = rr * 0.1;
+      ctx.beginPath();
+      ctx.arc(cx, cy, rr * 0.93, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.strokeStyle = `rgba(255,244,206,${L ? 0.5 : 0.62})`;
+      ctx.lineWidth = rr * 0.03;
+      ctx.beginPath();
+      ctx.arc(cx, cy, rr * 0.86, 0, Math.PI * 2);
+      ctx.stroke();
+      const hl = ctx.createRadialGradient(cx - rr * 0.34, cy - rr * 0.4, 0, cx - rr * 0.34, cy - rr * 0.4, rr * 0.52);
+      hl.addColorStop(0, `rgba(255,255,255,${L ? 0.26 : 0.38})`);
       hl.addColorStop(1, "rgba(255,255,255,0)");
       ctx.fillStyle = hl;
       ctx.beginPath();
-      ctx.arc(cx, cy, R, 0, Math.PI * 2);
+      ctx.arc(cx, cy, rr, 0, Math.PI * 2);
       ctx.fill();
-      ctx.restore();
 
-      if (state === "thinking") {
-        ctx.save();
-        ctx.globalCompositeOperation = "lighter";
+      ctx.globalCompositeOperation = blend;
+      if (state === "listening") {
         for (let i = 0; i < 3; i++) {
-          const a = t * 2.1 + i * (Math.PI * 2 / 3);
-          const rr = R * 1.34;
-          const x = cx + Math.cos(a) * rr, y = cy + Math.sin(a) * rr * 0.7;
-          const dot = ctx.createRadialGradient(x, y, 0, x, y, 8);
-          dot.addColorStop(0, rgba(c.accent2, 0.95));
-          dot.addColorStop(1, rgba(c.accent2, 0));
+          const p = (t * 0.55 + i / 3) % 1;
+          ctx.strokeStyle = rgba(L ? c.deep : c.accent2, (1 - p) * (L ? 0.4 : 0.34));
+          ctx.lineWidth = 1.2;
+          ctx.beginPath();
+          ctx.arc(cx, cy, rr * (1.08 + p * 0.9), 0, Math.PI * 2);
+          ctx.stroke();
+        }
+      }
+      if (state === "thinking") {
+        for (let i = 0; i < 3; i++) {
+          const a = t * 1.9 + i * (Math.PI * 2 / 3);
+          const x = cx + Math.cos(a) * rr * 1.56;
+          const y = cy + Math.sin(a) * rr * 1.56;
+                          const dot = ctx.createRadialGradient(x, y, 0, x, y, rr * 0.14);
+                dot.addColorStop(0, rgba(L ? c.deep : c.accent2, 0.95));
+                dot.addColorStop(1, rgba(L ? c.deep : c.accent2, 0));
           ctx.fillStyle = dot;
           ctx.beginPath();
-          ctx.arc(x, y, 8, 0, Math.PI * 2);
+          ctx.arc(x, y, rr * 0.14, 0, Math.PI * 2);
           ctx.fill();
         }
-        ctx.restore();
       }
       ctx.restore();
     }
