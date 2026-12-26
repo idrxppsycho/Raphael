@@ -167,25 +167,25 @@ if (-not $NoInstaller) {
             Set-Content -Path $filled -Value $text -Encoding UTF8
             & $iscc "/Q" $filled
             if ($LASTEXITCODE -ne 0) {
-                Write-Warning "The setup file was not made. Read the Inno Setup lines above."
-            } elseif (-not (Test-Path $setup)) {
-                Write-Warning "Inno Setup ran but made no RaphaelSetup.exe."
-            } else {
-                if ($CertPath -or $CertThumbprint) {
-                    $setupArgs = @("sign", "/fd", "SHA256", "/td", "SHA256", "/tr", "http://timestamp.digicert.com")
-                    if ($CertThumbprint) {
-                        $setupArgs += @("/sha1", $CertThumbprint)
-                    } else {
-                        $setupArgs += @("/f", (Resolve-Path $CertPath).Path)
-                        if ($CertPass) { $setupArgs += @("/p", $CertPass) }
-                    }
-                    $setupArgs += $setup
-                    & $signtool @setupArgs
-                    if ($LASTEXITCODE -ne 0) { throw "Signing the setup file failed." }
-                }
-                $ssize = [math]::Round((Get-Item $setup).Length / 1MB, 1)
-                Write-Host "Done: $setup ($ssize MB)"
+                throw "Inno Setup could not make RaphaelSetup.exe. Read the Inno Setup lines above."
             }
+            if (-not (Test-Path $setup)) {
+                throw "Inno Setup ran but made no RaphaelSetup.exe."
+            }
+            if ($CertPath -or $CertThumbprint) {
+                $setupArgs = @("sign", "/fd", "SHA256", "/td", "SHA256", "/tr", "http://timestamp.digicert.com")
+                if ($CertThumbprint) {
+                    $setupArgs += @("/sha1", $CertThumbprint)
+                } else {
+                    $setupArgs += @("/f", (Resolve-Path $CertPath).Path)
+                    if ($CertPass) { $setupArgs += @("/p", $CertPass) }
+                }
+                $setupArgs += $setup
+                & $signtool @setupArgs
+                if ($LASTEXITCODE -ne 0) { throw "Signing the setup file failed." }
+            }
+            $ssize = [math]::Round((Get-Item $setup).Length / 1MB, 1)
+            Write-Host "Done: $setup ($ssize MB)"
         } finally {
             Remove-Item -Recurse -Force $work -ErrorAction SilentlyContinue
         }
