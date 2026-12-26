@@ -7,6 +7,8 @@
   const TOKEN = meta("raphael-token");
   const VERSION = meta("raphael-version") || "2.0.0";
   const PLATFORM = meta("raphael-platform") || "Computer";
+  const IS_NATIVE = /[?&]native=1(?:&|$)/.test(location.search);
+  const WINDOW_ID = (() => { const m = location.search.match(/[?&]wid=([a-z0-9]+)/i); return m ? m[1] : ""; })();
   const MODEL_LABEL = "raphLLM 2.0";
   const IS_MAC = /mac|iphone|ipad|darwin/i.test(PLATFORM + " " + navigator.platform);
   const VIEWS = ["chat", "today", "focus", "habits", "journal", "schedule", "notes", "memory"];
@@ -14,23 +16,23 @@
   const FOCUS_C = 2 * Math.PI * FOCUS_R;
 
   const THEMES = [
-    { id: "arc", name: "Arc", sub: "Obsidian · ember", bg: "linear-gradient(135deg,#0b0d17,#261017 60%,#160f2a)", orb1: "#ff6b57", orb2: "#ffb25c", orb3: "#7d4bff", glow: "rgba(255,107,87,.55)", line: "rgba(255,255,255,.32)", color: "#06070b" },
-    { id: "midnight", name: "Midnight", sub: "Navy · candlelight", bg: "linear-gradient(135deg,#071120,#132746 60%,#0a1830)", orb1: "#f7d27a", orb2: "#e2a94a", orb3: "#4b7bff", glow: "rgba(240,200,96,.5)", line: "rgba(220,232,255,.3)", color: "#050c18" },
-    { id: "sakura", name: "Sakura", sub: "Plum · blossom", bg: "linear-gradient(135deg,#1d0f1c,#3a1d35 60%,#2a1230)", orb1: "#ff8fb1", orb2: "#ffc2d4", orb3: "#a05cff", glow: "rgba(255,143,177,.5)", line: "rgba(255,225,236,.32)", color: "#150c15" },
-    { id: "ember", name: "Ember", sub: "Cocoa · firelight", bg: "linear-gradient(135deg,#1a0c07,#35180c 60%,#241006)", orb1: "#ff7a2f", orb2: "#ffb45c", orb3: "#c23b22", glow: "rgba(255,122,47,.5)", line: "rgba(255,220,190,.3)", color: "#110906" },
-    { id: "amethyst", name: "Amethyst", sub: "Violet · orchid", bg: "linear-gradient(135deg,#140d28,#2a1b4e 60%,#1d1338)", orb1: "#b98bff", orb2: "#e6b3ff", orb3: "#5b3df5", glow: "rgba(185,139,255,.5)", line: "rgba(230,215,255,.3)", color: "#0e091b" },
-    { id: "ocean", name: "Ocean", sub: "Abyss · sea glass", bg: "linear-gradient(135deg,#061a27,#0d344c 60%,#082a40)", orb1: "#52c9ff", orb2: "#9ff3e1", orb3: "#2a6cff", glow: "rgba(82,201,255,.5)", line: "rgba(200,240,255,.3)", color: "#031019" },
-    { id: "matcha", name: "Matcha", sub: "Forest · sage", bg: "linear-gradient(135deg,#0d1f16,#173a27 60%,#122b1e)", orb1: "#8fdc9a", orb2: "#d8e78f", orb3: "#2f9e7a", glow: "rgba(143,220,154,.45)", line: "rgba(220,250,220,.3)", color: "#08130e" },
-    { id: "graphite", name: "Graphite", sub: "Slate · silver", bg: "linear-gradient(135deg,#111317,#23272e 60%,#171a20)", orb1: "#e8edf5", orb2: "#aab6c8", orb3: "#6d7d9b", glow: "rgba(211,218,230,.42)", line: "rgba(230,238,250,.3)", color: "#0a0b0d" },
-    { id: "daylight", name: "Daylight", sub: "Cream · terracotta", bg: "linear-gradient(135deg,#f6edde,#f1d8bf 60%,#e8d4e8)", orb1: "#e0704c", orb2: "#f1b568", orb3: "#8c6ae0", glow: "rgba(224,112,76,.4)", line: "rgba(72,48,26,.28)", color: "#f3eadc" }
+    { id: "arc", name: "Arc", sub: "Obsidian · gold", bg: "linear-gradient(135deg,#03070d,#0e2d2b 55%,#1a1408)", orb1: "#f0c860", orb2: "#fff0b8", orb3: "#d98a1f", glow: "rgba(240,200,96,.55)", line: "rgba(240,200,96,.42)", color: "#03070d" },
+    { id: "midnight", name: "Midnight", sub: "Navy · candlelight", bg: "linear-gradient(135deg,#040a16,#0b1c36 55%,#1a1408)", orb1: "#f7d27a", orb2: "#fff2c4", orb3: "#d9a23c", glow: "rgba(247,210,122,.5)", line: "rgba(247,210,122,.4)", color: "#040a16" },
+    { id: "sakura", name: "Sakura", sub: "Plum · rose gold", bg: "linear-gradient(135deg,#12090f,#2a1423 55%,#3a1622)", orb1: "#ffb3c7", orb2: "#ffe6ec", orb3: "#d9567e", glow: "rgba(255,179,199,.5)", line: "rgba(255,196,214,.4)", color: "#12090f" },
+    { id: "ember", name: "Ember", sub: "Cocoa · firelight", bg: "linear-gradient(135deg,#100704,#26100a 55%,#3a1608)", orb1: "#ffb45c", orb2: "#ffe6bd", orb3: "#d9622a", glow: "rgba(255,180,92,.5)", line: "rgba(255,180,110,.4)", color: "#100704" },
+    { id: "amethyst", name: "Amethyst", sub: "Violet · orchid", bg: "linear-gradient(135deg,#0c0818,#1d1436 55%,#241248)", orb1: "#d3b0ff", orb2: "#f2e4ff", orb3: "#8a5cf0", glow: "rgba(211,176,255,.48)", line: "rgba(211,176,255,.4)", color: "#0c0818" },
+    { id: "ocean", name: "Ocean", sub: "Abyss · sea glass", bg: "linear-gradient(135deg,#031019,#0a2a3e 55%,#062a4a)", orb1: "#9bd3ff", orb2: "#e4f6ff", orb3: "#3f7dff", glow: "rgba(155,211,255,.5)", line: "rgba(155,211,255,.4)", color: "#031019" },
+    { id: "matcha", name: "Matcha", sub: "Forest · sage", bg: "linear-gradient(135deg,#07120c,#12291b 55%,#12301c)", orb1: "#a9d98a", orb2: "#eef6d6", orb3: "#4f9a63", glow: "rgba(169,217,138,.45)", line: "rgba(169,217,138,.4)", color: "#07120c" },
+    { id: "graphite", name: "Graphite", sub: "Slate · silver", bg: "linear-gradient(135deg,#0a0b0d,#171a1f 55%,#22262d)", orb1: "#e6e9f0", orb2: "#ffffff", orb3: "#9aa7bd", glow: "rgba(230,233,240,.42)", line: "rgba(230,233,240,.36)", color: "#0a0b0d" },
+    { id: "daylight", name: "Daylight", sub: "Cream · gilded ink", bg: "linear-gradient(135deg,#f6edde,#f1d8bf 60%,#e6d2b0)", orb1: "#d98a2b", orb2: "#f7d38a", orb3: "#a05a1a", glow: "rgba(217,138,43,.4)", line: "rgba(110,70,28,.38)", color: "#f4ecdf" }
   ];
 
   const QUOTES = [
-    "One thing at a time is still a way forward.",
-    "You do not have to finish it today. You only have to begin.",
-    "Small, steady, kind — that is how big things get made.",
-    "Take the next step. The rest can wait its turn.",
-    "A calm mind gets more done than a hurried one."
+    "One task at a time.",
+    "Do the next step. The rest can wait.",
+    "Work is a sequence of steps.",
+    "Attention is finite. Spend it deliberately.",
+    "The timer measures output, not effort."
   ];
 
   const MOODS = { great: "Great", good: "Good", okay: "Okay", low: "Low", rough: "Rough" };
@@ -70,6 +72,7 @@
   let state = null;
   let metaInfo = { version: VERSION, platform: PLATFORM, model: MODEL_LABEL };
   let orb = null;
+  let aura = null;
   let audioCtx = null;
   let saving = Promise.resolve();
   let tickTimer = null;
@@ -88,6 +91,7 @@
   let voices = [];
   let settingsBound = false;
   let completingFocusId = null;
+  let themeApplied = "";
 
   const ui = {
     view: "chat",
@@ -241,7 +245,7 @@
   function fallbackState() {
     const now = Date.now();
     return normalizeState({
-      settings: { ...DEFAULT_SETTINGS, userName: "", personality: "You are raphLLM 2.0, the warm, sharp, humanlike mind inside Raphael." },
+      settings: { ...DEFAULT_SETTINGS, userName: "", personality: "You are raphLLM 2.0, the cold, terse, efficient mind inside Raphael." },
       gmail: { email: "", configured: false }, notes: [], memory: [], schedule: [], habits: [], journal: [],
       focus: { active: null, sessions: [] }, timers: [], chats: [], at: now
     });
@@ -370,12 +374,18 @@
 
   function applyThemeDom(themeId, options = {}) {
     const id = THEMES.some((t) => t.id === themeId) ? themeId : "arc";
+    const changed = themeApplied !== id;
+    themeApplied = id;
     document.documentElement.dataset.theme = id;
-    try { localStorage.setItem("raphael.theme", id); } catch (_) {}
-    const theme = THEMES.find((t) => t.id === id);
-    const metaTheme = document.querySelector('meta[name="theme-color"]');
-    if (metaTheme && theme) metaTheme.setAttribute("content", theme.color);
-    if (orb) orb.setTheme();
+    if (changed) {
+      try { localStorage.setItem("raphael.theme", id); } catch (_) {}
+      const metaTheme = document.querySelector('meta[name="theme-color"]');
+      const theme = THEMES.find((t) => t.id === id);
+      if (metaTheme && theme) metaTheme.setAttribute("content", theme.color);
+      // Rebuild the aura and ring sprites only when the palette really changes.
+      if (orb) orb.setTheme();
+      if (aura) aura.setTheme();
+    }
     if (options.updateState !== false && state) state.settings.theme = id;
     updateThemeCards();
   }
@@ -421,33 +431,15 @@
     $$(".theme-card").forEach((card) => card.classList.toggle("on", card.dataset.theme === current));
   }
 
-  function displayName() {
-    const n = state && state.settings ? String(state.settings.userName || "").trim() : "";
-    return n || "friend";
-  }
-
-  function timeGreeting() {
-    const h = new Date().getHours();
-    if (h < 5) return "Still up";
-    if (h < 12) return "Good morning";
-    if (h < 17) return "Good afternoon";
-    return "Good evening";
-  }
-
-  function greetingLine() {
-    return `${timeGreeting()}, ${displayName()}.`;
-  }
-
   function updateGreetings() {
-    const line = greetingLine();
     const empty = $("#emptyGreeting");
-    if (empty) empty.textContent = line;
+    if (empty) empty.textContent = "What do you need?";
     const todayGreet = $("#todayGreeting");
-    if (todayGreet) todayGreet.textContent = line;
+    if (todayGreet) todayGreet.textContent = "Today.";
     const eyebrow = $("#todayEyebrow");
     if (eyebrow) eyebrow.textContent = new Date().toLocaleDateString([], { weekday: "long", month: "long", day: "numeric" });
     const sub = $("#todaySub");
-    if (sub) sub.textContent = state && state.settings.userName ? `Here's what today looks like, ${state.settings.userName}.` : "Here's what today looks like.";
+    if (sub) sub.textContent = "Your day at a glance.";
     const journalDate = $("#journalDate");
     if (journalDate) journalDate.textContent = new Date().toLocaleDateString([], { weekday: "long", month: "long", day: "numeric", year: "numeric" });
   }
@@ -476,6 +468,7 @@
     const animated = state.settings.animated !== false;
     document.body.classList.toggle("no-anim", !animated);
     if (orb) orb.setAnimated(animated);
+    if (aura) aura.setAnimated(animated);
     updateGreetings();
     renderCore();
     renderHistory();
@@ -579,7 +572,7 @@
     const upcoming = (state.schedule || []).filter((e) => !e.done && toMs(e.when) >= Date.now() - 3600000).sort((a, b) => toMs(a.when) - toMs(b.when));
     const coreToday = $("#coreToday");
     if (coreToday) {
-      let html = `<strong>${esc(greetingLine())}</strong><span>${esc(now.toLocaleDateString([], { weekday: "long", month: "long", day: "numeric" }))}</span>`;
+      let html = `<strong>Today</strong><span>${esc(now.toLocaleDateString([], { weekday: "long", month: "long", day: "numeric" }))}</span>`;
       const w = weatherFresh();
       if (w) html += `<span> · ${esc(weatherTempText(w))} in ${esc(w.city || s.homeCity)}</span>`;
       html += `<span> · ${habits.length ? `${habitsDone}/${habits.length} habits` : "no habits yet"}</span>`;
@@ -590,7 +583,7 @@
       if (upcoming.length) {
         coreNext.innerHTML = upcoming.slice(0, 3).map((e) => `<div class="next-item"><span class="next-time">${esc(fmtTime(e.when))}</span><span>${esc(e.title || "Untitled")}</span></div>`).join("");
       } else {
-        coreNext.innerHTML = `<div class="mini-empty">Nothing scheduled. A clear page.</div>`;
+        coreNext.innerHTML = `<div class="mini-empty">Nothing scheduled.</div>`;
       }
     }
     const coreStats = $("#coreStats");
@@ -653,11 +646,11 @@
         ui.weather = { data: res, at: Date.now(), city, units: state.settings.units };
         ui.weatherErrorAt = 0;
       } else {
-        ui.weatherError = (res && res.error) || "I couldn't read the sky just now.";
+        ui.weatherError = (res && res.error) || "Weather lookup failed.";
         ui.weatherErrorAt = Date.now();
       }
     } catch (err) {
-      ui.weatherError = err.message || "I couldn't read the sky just now.";
+      ui.weatherError = err.message || "Weather lookup failed.";
       ui.weatherErrorAt = Date.now();
     }
     ui.weatherLoading = false;
@@ -670,7 +663,7 @@
     if (!card || !state) return;
     const city = String(state.settings.homeCity || "").trim();
     if (!city) {
-      card.innerHTML = `<div class="weather-empty"><div><h2>Your sky, at a glance</h2><p>Tell Raphael your home city and the weather will live here.</p></div><button class="btn ghost" type="button" id="weatherCityBtn"><svg class="ico"><use href="#i-settings"/></svg>Set city</button></div>`;
+      card.innerHTML = `<div class="weather-empty"><div><h2>Weather</h2><p>Set a home city to show weather here.</p></div><button class="btn ghost" type="button" id="weatherCityBtn"><svg class="ico"><use href="#i-settings"/></svg>Set city</button></div>`;
       return;
     }
     const w = weatherFresh() || (ui.weather && ui.weather.city === city && ui.weather.data && ui.weather.data.ok ? ui.weather.data : null);
@@ -682,10 +675,10 @@
       return;
     }
     if (ui.weatherLoading) {
-      card.innerHTML = `<div class="weather-empty"><div><h2>Looking outside…</h2><p>Checking the weather for ${esc(city)}.</p></div><div class="weather-icon">${icon("cloud")}</div></div>`;
+      card.innerHTML = `<div class="weather-empty"><div><h2>Loading weather…</h2><p>Checking the weather for ${esc(city)}.</p></div><div class="weather-icon">${icon("cloud")}</div></div>`;
       return;
     }
-    card.innerHTML = `<div class="weather-empty"><div><h2>${esc(city)}</h2><p>${esc(ui.weatherError || "I couldn't read the weather right now.")}</p></div><button class="btn ghost" type="button" id="weatherRetry">${icon("reset")}Try again</button></div>`;
+    card.innerHTML = `<div class="weather-empty"><div><h2>${esc(city)}</h2><p>${esc(ui.weatherError || "Weather lookup failed.")}</p></div><button class="btn ghost" type="button" id="weatherRetry">${icon("reset")}Try again</button></div>`;
   }
 
   async function loadSystem(force = false) {
@@ -716,14 +709,14 @@
     const schHost = $("#todaySchedule");
     if (schHost) {
       const items = upcoming.slice(0, 5);
-      schHost.innerHTML = items.length ? items.map((e) => `<div class="mini-item"><span class="mini-time">${esc(fmtWhen(e.when))}</span><span class="mini-text">${esc(e.title || "Untitled")}</span></div>`).join("") : `<div class="mini-empty">Nothing scheduled yet. A clear day.</div>`;
+      schHost.innerHTML = items.length ? items.map((e) => `<div class="mini-item"><span class="mini-time">${esc(fmtWhen(e.when))}</span><span class="mini-text">${esc(e.title || "Untitled")}</span></div>`).join("") : `<div class="mini-empty">Nothing scheduled.</div>`;
     }
     const habHost = $("#todayHabits");
     if (habHost) {
       habHost.innerHTML = habits.length ? habits.slice(0, 5).map((h) => {
         const done = Array.isArray(h.days) && h.days.includes(today);
         return `<div class="mini-item"><button class="mini-check ${done ? "on" : ""}" type="button" data-today-habit="${esc(h.id)}" aria-label="Toggle ${esc(h.name)}">${icon("check")}</button><span class="mini-text">${esc(h.name)}</span></div>`;
-      }).join("") : `<div class="mini-empty">No habits yet. Add one and watch it grow.</div>`;
+      }).join("") : `<div class="mini-empty">No habits yet.</div>`;
     }
     renderCore();
   }
@@ -758,7 +751,7 @@
     }
     const paused = !!(active && active.pausedAt);
     const modeEl = $("#focusMode");
-    if (modeEl) modeEl.textContent = active ? (paused ? "Paused · take your time" : `${active.label || focusName(minutes)} · ${minutes} minutes`) : `${focusName(ui.presetMin)} · ${minutes} minutes`;
+    if (modeEl) modeEl.textContent = active ? (paused ? "Paused" : `${active.label || focusName(minutes)} · ${minutes} minutes`) : `${focusName(ui.presetMin)} · ${minutes} minutes`;
     const toggle = $("#focusToggle");
     if (toggle) {
       const label = active ? (paused ? "Resume" : "Pause") : "Start focus";
@@ -779,7 +772,7 @@
     if (count) count.textContent = String(todays.length);
     const list = $("#focusSessionList");
     if (list) {
-      list.innerHTML = todays.length ? todays.slice(0, 8).map((s) => `<div class="mini-item"><span class="mini-time">${esc(fmtTime(s.endedAt))}</span><span class="mini-text">${esc(Number(s.minutes) || 25)} minutes</span>${icon("check")}</div>`).join("") : `<div class="mini-empty">No sessions yet today. Start when you are ready.</div>`;
+      list.innerHTML = todays.length ? todays.slice(0, 8).map((s) => `<div class="mini-item"><span class="mini-time">${esc(fmtTime(s.endedAt))}</span><span class="mini-text">${esc(Number(s.minutes) || 25)} minutes</span>${icon("check")}</div>`).join("") : `<div class="mini-empty">No sessions today.</div>`;
     }
     const quote = $("#focusQuote");
     if (quote) quote.textContent = QUOTES[ui.focusQuote % QUOTES.length];
@@ -791,7 +784,7 @@
 
   function selectFocusPreset(minutes) {
     if (!state) return;
-    if (state.focus && state.focus.active) { toast("One thing at a time", "Finish or reset the current session first."); return; }
+    if (state.focus && state.focus.active) { toast("Session active", "Finish or reset the current session first."); return; }
     ui.presetMin = Number(minutes) || 25;
     updateFocusDisplay();
   }
@@ -804,7 +797,7 @@
         const pausedFor = Date.now() - toMs(f.active.pausedAt);
         f.active.endsAt = toMs(f.active.endsAt) + pausedFor;
         delete f.active.pausedAt;
-        toast("Back to it", "The timer is running again.");
+        toast("Resumed", "The timer is running.");
       } else {
         const remaining = activeRemainingMs(f.active);
         f.active.pausedAt = Date.now();
@@ -820,7 +813,7 @@
     f.active = { id: uid(), label: focusName(minutes), minutes, startedAt: now, endsAt: now + minutes * 60000 };
     saveKeys(["focus"]);
     playChime("soft");
-    toast(`${focusName(minutes)} started`, `${minutes} minutes. Just this one thing.`);
+    toast(`${focusName(minutes)} started`, `${minutes} minutes.`);
     renderFocus();
     renderToday();
     renderCore();
@@ -858,9 +851,9 @@
     saveKeys(["focus"]);
     ui.presetMin = 25;
     playChime("focus");
-    notify("Focus complete", `${minutes} minutes for one thing. Nice work.`);
-    toast("Focus complete", `${minutes} minutes, done. That counts.`);
-    if (state.settings.speakMode === "always") speak("Focus complete. Nice work.", { force: true });
+    notify("Focus complete", `${minutes} minutes logged.`);
+    toast("Focus complete", `${minutes} minutes logged.`);
+    if (state.settings.speakMode === "always") speak("Focus complete.", { force: true });
     renderFocus();
     renderToday();
     renderCore();
@@ -903,7 +896,7 @@
     const today = dayKey();
     const list = state.habits || [];
     if (!list.length) {
-      host.innerHTML = `<div class="empty-line">No habits yet. Start small — one glass of water, one page, one walk.</div>`;
+      host.innerHTML = `<div class="empty-line">No habits yet.</div>`;
       return;
     }
     const week = lastSevenDays();
@@ -914,7 +907,7 @@
       const dots = week.map((d) => `<i class="${days.has(d.key) ? "on" : ""} ${d.key === today ? "today" : ""}" title="${esc(d.key)}"></i>`).join("");
       return `<div class="habit-row">
         <button class="habit-check ${done ? "on" : ""}" type="button" data-habit-check="${esc(h.id)}" aria-label="Mark ${esc(h.name)} ${done ? "not done" : "done"} today">${icon("check")}</button>
-        <div class="habit-main"><div class="habit-name">${esc(h.name)}</div><div class="habit-meta"><span class="streak">${streak === 0 ? "start today" : `${streak} day${streak === 1 ? "" : "s"} in a row`}</span><span class="dots">${dots}</span></div></div>
+        <div class="habit-main"><div class="habit-name">${esc(h.name)}</div><div class="habit-meta"><span class="streak">${streak === 0 ? "no streak" : `${streak} day${streak === 1 ? "" : "s"} in a row`}</span><span class="dots">${dots}</span></div></div>
         <button class="row-del" type="button" data-habit-del="${esc(h.id)}" aria-label="Delete ${esc(h.name)}">${icon("trash")}</button>
       </div>`;
     }).join("");
@@ -927,7 +920,7 @@
     const today = dayKey();
     const days = new Set(Array.isArray(h.days) ? h.days : []);
     if (days.has(today)) { days.delete(today); toast("Unchecked", h.name); }
-    else { days.add(today); playChime("soft"); toast("Nice one", h.name); }
+    else { days.add(today); playChime("soft"); toast("Checked off", h.name); }
     h.days = [...days].sort();
     saveKeys(["habits"]);
     renderHabits();
@@ -951,7 +944,7 @@
     if (!state) return false;
     const clean = String(name || "").trim().slice(0, 80);
     if (!clean) return false;
-    if ((state.habits || []).some((h) => h.name.toLowerCase() === clean.toLowerCase())) { toast("Already on your list", clean); return false; }
+    if ((state.habits || []).some((h) => h.name.toLowerCase() === clean.toLowerCase())) { toast("Habit already exists", clean); return false; }
     state.habits.unshift({ id: uid(), name: clean, days: [], at: Date.now() });
     saveKeys(["habits"]);
     renderHabits();
@@ -972,21 +965,21 @@
     $$(".mood-btn").forEach((b) => b.classList.toggle("on", b.dataset.mood === ui.journalMood));
     const entries = [...(state.journal || [])].sort((a, b) => toMs(b.at) - toMs(a.at));
     const count = $("#journalCount");
-    if (count) count.textContent = entries.length ? `${entries.length} saved ${entries.length === 1 ? "page" : "pages"}` : "A blank page is a fine place to start.";
+    if (count) count.textContent = entries.length ? `${entries.length} saved ${entries.length === 1 ? "page" : "pages"}` : "No entries yet.";
     const host = $("#journalList");
     if (!host) return;
-    host.innerHTML = entries.length ? entries.map((e) => `<article class="entry-card"><div class="entry-head"><span class="entry-date">${esc(new Date(toMs(e.at)).toLocaleDateString([], { weekday: "short", month: "short", day: "numeric" }))} · ${esc(fmtTime(e.at))}</span><span class="entry-mood">${esc(MOODS[e.mood] || e.mood || "Note")}</span></div><div class="entry-text">${esc(e.text || "")}</div><div class="editor-foot" style="margin-top:8px"><span></span><button class="row-del" type="button" data-journal-del="${esc(e.id)}" aria-label="Delete entry">${icon("trash")}</button></div></article>`).join("") : `<div class="empty-line">No pages yet. Today is a good day to start.</div>`;
+    host.innerHTML = entries.length ? entries.map((e) => `<article class="entry-card"><div class="entry-head"><span class="entry-date">${esc(new Date(toMs(e.at)).toLocaleDateString([], { weekday: "short", month: "short", day: "numeric" }))} · ${esc(fmtTime(e.at))}</span><span class="entry-mood">${esc(MOODS[e.mood] || e.mood || "Note")}</span></div><div class="entry-text">${esc(e.text || "")}</div><div class="editor-foot" style="margin-top:8px"><span></span><button class="row-del" type="button" data-journal-del="${esc(e.id)}" aria-label="Delete entry">${icon("trash")}</button></div></article>`).join("") : `<div class="empty-line">No entries yet.</div>`;
   }
 
   function saveJournalEntry() {
     if (!state) return;
     const textEl = $("#journalText");
     const text = textEl ? textEl.value.trim() : "";
-    if (!text) { toast("A blank page", "Write a line or two first — it doesn't have to be perfect."); if (textEl) textEl.focus(); return; }
+    if (!text) { toast("Empty entry", "Write something first."); if (textEl) textEl.focus(); return; }
     state.journal.unshift({ id: uid(), mood: ui.journalMood, text, at: Date.now() });
     saveKeys(["journal"]);
     if (textEl) textEl.value = "";
-    toast("Page saved", "A little piece of today, kept.");
+    toast("Entry saved");
     renderJournal();
     renderToday();
     renderCore();
@@ -1009,7 +1002,7 @@
       if (!!a.done !== !!b.done) return a.done ? 1 : -1;
       return a.done ? toMs(b.when) - toMs(a.when) : toMs(a.when) - toMs(b.when);
     });
-    if (!list.length) { host.innerHTML = `<div class="empty-line">Nothing on your schedule. A little room to breathe.</div>`; return; }
+    if (!list.length) { host.innerHTML = `<div class="empty-line">Nothing on your schedule.</div>`; return; }
     host.innerHTML = list.map((e) => `<div class="habit-row ${e.done ? "done" : ""}" style="${e.done ? "opacity:.6" : ""}"><button class="mini-check ${e.done ? "on" : ""}" type="button" data-sch-toggle="${esc(e.id)}" aria-label="Mark ${esc(e.title || "appointment")} done">${icon("check")}</button><div class="habit-main"><div class="habit-name">${esc(e.title || "Untitled")}</div><div class="habit-meta"><span class="streak">${esc(fmtWhen(e.when))}</span></div></div><button class="row-del" type="button" data-sch-del="${esc(e.id)}" aria-label="Delete appointment">${icon("trash")}</button></div>`).join("");
   }
 
@@ -1017,8 +1010,8 @@
     if (!state) return false;
     const clean = String(title || "").trim().slice(0, 120);
     const when = parseWhen(whenText);
-    if (!clean) { toast("What's the plan?", "Give it a short title first."); return false; }
-    if (!when) { toast("I didn't catch that time", "Try “tomorrow at 3 pm”, “today at 18:30” or “in 2 hours”."); return false; }
+    if (!clean) { toast("Missing title", "Add a short title."); return false; }
+    if (!when) { toast("Invalid time", "Try “tomorrow at 3 pm”, “today at 18:30” or “in 2 hours”."); return false; }
     state.schedule.push({ id: uid(), title: clean, when, done: false });
     saveKeys(["schedule"]);
     renderSchedule();
@@ -1064,7 +1057,7 @@
     const list = sortedNotes();
     if (!list.length) {
       const hasQuery = String(($("#noteSearch") || {}).value || "").trim();
-      host.innerHTML = `<div class="empty-line">${hasQuery ? "No notes match that search." : "No notes yet. Little thoughts welcome."}</div>`;
+      host.innerHTML = `<div class="empty-line">${hasQuery ? "No notes match that search." : "No notes yet."}</div>`;
       return;
     }
     host.innerHTML = list.map((n) => `<div class="note-row ${n.pinned ? "pinned" : ""}"><div class="note-body"><div class="note-text">${esc(n.text || "")}</div><div class="note-date">${esc(timeAgo(n.at))}${n.pinned ? " · pinned" : ""}</div></div><button class="note-pin ${n.pinned ? "on" : ""}" type="button" data-note-pin="${esc(n.id)}" aria-label="${n.pinned ? "Unpin" : "Pin"} note">${icon("pin")}</button><button class="row-del" type="button" data-note-del="${esc(n.id)}" aria-label="Delete note">${icon("trash")}</button></div>`).join("");
@@ -1120,7 +1113,7 @@
     const host = $("#memList");
     if (!host || !state) return;
     const list = [...(state.memory || [])].sort((a, b) => toMs(b.at) - toMs(a.at));
-    if (!list.length) { host.innerHTML = `<div class="empty-line">Nothing remembered yet. Tell Raphael something worth keeping.</div>`; return; }
+    if (!list.length) { host.innerHTML = `<div class="empty-line">No saved facts.</div>`; return; }
     host.innerHTML = list.map((m) => `<div class="mem-row"><div class="mem-text">${esc(m.text || "")}</div><span class="mem-date">${esc(timeAgo(m.at))}</span><button class="row-del" type="button" data-mem-del="${esc(m.id)}" aria-label="Forget this">${icon("trash")}</button></div>`).join("");
   }
 
@@ -1266,7 +1259,7 @@
       const card = document.createElement("div");
       card.className = "confirm-card";
       card.dataset.pendingId = msg.pending.id || "";
-      card.innerHTML = `<div class="confirm-label">Needs your okay</div><div class="confirm-preview">${esc(msg.pending.preview || prettyTool(msg.pending.tool))}</div><div class="confirm-actions"><button class="btn primary tiny" type="button" data-confirm="yes">${icon("check")}Confirm</button><button class="btn ghost tiny" type="button" data-confirm="no">Cancel</button></div>`;
+      card.innerHTML = `<div class="confirm-label">Confirmation required</div><div class="confirm-preview">${esc(msg.pending.preview || prettyTool(msg.pending.tool))}</div><div class="confirm-actions"><button class="btn primary tiny" type="button" data-confirm="yes">${icon("check")}Confirm</button><button class="btn ghost tiny" type="button" data-confirm="no">Cancel</button></div>`;
       const yes = $("[data-confirm='yes']", card);
       const no = $("[data-confirm='no']", card);
       yes.addEventListener("click", () => handleConfirm(msg.id, true));
@@ -1328,12 +1321,12 @@
     const host = $("#historyList");
     if (!host || !state) return;
     const chats = [...(state.chats || [])].sort((a, b) => toMs(b.at) - toMs(a.at));
-    if (!chats.length) { host.innerHTML = `<div class="history-empty">No saved chats yet. Say hello and this page will fill up.</div>`; return; }
+    if (!chats.length) { host.innerHTML = `<div class="history-empty">No saved chats.</div>`; return; }
     host.innerHTML = chats.map((c) => `<div class="history-item ${c.id === ui.chatId ? "on" : ""}"><button class="h-main" type="button" data-chat-open="${esc(c.id)}"><span class="h-title">${esc(c.title || "New chat")}</span><span class="h-date">${esc(timeAgo(c.at))}</span></button><button class="icon-btn xs" type="button" data-chat-del="${esc(c.id)}" aria-label="Delete chat">${icon("trash")}</button></div>`).join("");
   }
 
   function newChat() {
-    if (ui.chatBusy) { toast("One moment", "Let Raphael finish this answer first."); return; }
+    if (ui.chatBusy) { toast("Busy", "Wait for the current reply."); return; }
     ui.chatId = null;
     try { localStorage.removeItem("raphael.chatId"); } catch (_) {}
     const history = $("#historyPanel");
@@ -1344,7 +1337,7 @@
 
   function openChat(id) {
     if (!state || !state.chats.some((c) => c.id === id)) return;
-    if (ui.chatBusy) { toast("One moment", "Let Raphael finish this answer first."); return; }
+    if (ui.chatBusy) { toast("Busy", "Wait for the current reply."); return; }
     ui.chatId = id;
     try { localStorage.setItem("raphael.chatId", id); } catch (_) {}
     const history = $("#historyPanel");
@@ -1395,7 +1388,7 @@
         liveMsg.pending = null;
         if (res && res.action) liveMsg.actions = [...(liveMsg.actions || []), res.action];
       }
-      const say = (res && res.say) || (approve ? "Done." : "Okay, I won't.");
+      const say = (res && res.say) || (approve ? "Done." : "Cancelled.");
       addMessageToChat(liveChat, "assistant", say);
       if (ui.chatId === liveChat.id) renderLog();
       saveKeys(["chats"]);
@@ -1403,7 +1396,7 @@
       if (shouldSpeakNow(false)) speak(say);
     } catch (err) {
       buttons.forEach((b) => { b.disabled = false; });
-      toast("Couldn't finish that", err.message || "Try again in a moment.");
+      toast("Couldn't finish that", err.message || "Try again.");
     }
   }
 
@@ -1424,7 +1417,7 @@
   async function submitText(text, options = {}) {
     const cleaned = String(text == null ? "" : text).trim();
     if (!cleaned || !state) return;
-    if (ui.chatBusy) { toast("One moment", "Raphael is still answering."); return; }
+    if (ui.chatBusy) { toast("Busy", "Raphael is still answering."); return; }
     if (manualActive) stopManualRec();
     if (ui.view !== "chat") setView("chat", { noFocus: true });
     const viaVoice = !!options.viaVoice;
@@ -1455,7 +1448,7 @@
       const ok = !!res && res.ok !== false;
       let say = res && typeof res.say === "string" ? res.say.trim() : "";
       if (!say && res && res.error) say = String(res.error);
-      if (!say) say = ok ? "Done." : "Something went wrong on my side. Try that again?";
+      if (!say) say = ok ? "Done." : "The request failed. Try again.";
       const extra = {};
       if (res && Array.isArray(res.actions) && res.actions.length) extra.actions = res.actions;
       if (res && res.pending) extra.pending = res.pending;
@@ -1468,7 +1461,7 @@
     } catch (err) {
       removeThinking();
       let liveChat = state.chats.find((c) => c.id === chat.id) || chat;
-      addMessageToChat(liveChat, "assistant", "I couldn't reach my mind just now. Check your connection, or open Settings → Advanced to test raphLLM.", { error: true });
+      addMessageToChat(liveChat, "assistant", "Could not reach raphLLM. Check the connection or test raphLLM in Settings → Advanced.", { error: true });
       if (ui.chatId === liveChat.id) renderLog();
       saveKeys(["chats"]);
       renderHistory();
@@ -1486,10 +1479,20 @@
   const speechSynth = window.speechSynthesis || null;
 
   function speechSupportText() {
+    if (IS_NATIVE) {
+      if (speechSynth) return "Voice input isn't available in Raphael's window yet. Speech replies still use your system voices.";
+      return "Voice input isn't available in Raphael's window yet. Type your message, or use your computer's dictation.";
+    }
     if (!SpeechRecognitionCtor && !speechSynth) return "Voice needs Chrome or Edge.";
     if (SpeechRecognitionCtor && speechSynth) return "Voice input is ready. Speech uses your system voices.";
     if (speechSynth) return "Speech replies are ready. Voice input needs Chrome or Edge.";
     return "Voice input is ready. Speech replies need Chrome or Edge.";
+  }
+
+  function voiceUnavailableToast() {
+    toast("Voice input isn't available", IS_NATIVE
+      ? "Voice input isn't available in Raphael's window yet. Type your message, or use your computer's dictation."
+      : "Open Raphael in Chrome or Edge to talk.");
   }
 
   function loadVoices() {
@@ -1608,17 +1611,18 @@
     try {
       const p = await Notification.requestPermission();
       updateNotifyState();
-      if (p === "granted") toast("Notifications on", "Raphael can tap you on the shoulder when something is due.");
+      if (p === "granted") toast("Notifications enabled", "Raphael shows a notification when something is due.");
       else if (p === "denied") toast("Notifications blocked", "You can allow them in your browser's site settings.");
     } catch (_) {}
   }
 
   function updateOrb() {
-    let mode = "idle", label = "Here with you";
+    let mode = "idle", label = "Idle";
     if (ui.speaking) { mode = "speaking"; label = "Speaking"; }
     else if (ui.chatBusy) { mode = "thinking"; label = "Thinking"; }
     else if (ui.listening) { mode = "listening"; label = "Listening"; }
     if (orb) orb.setState(mode);
+    if (aura) aura.setState(mode);
     const status = $("#orbStatus");
     if (status) status.textContent = label;
   }
@@ -1699,7 +1703,7 @@
       return;
     }
     wakeArmed = true;
-    setListening(true, "Yes? I'm listening…");
+    setListening(true, "Listening…");
     clearTimeout(wakeTimer);
     wakeTimer = setTimeout(() => {
       if (!wakeArmed) return;
@@ -1749,7 +1753,7 @@
   }
 
   function startManualRec() {
-    if (!SpeechRecognitionCtor) { toast("Voice input isn't available", "Open Raphael in Chrome or Edge to talk."); return; }
+    if (!SpeechRecognitionCtor) { voiceUnavailableToast(); return; }
     let rec;
     try { rec = new SpeechRecognitionCtor(); } catch (_) { toast("Voice input didn't start", "Try again."); return; }
     manualCancelRequested = false;
@@ -1779,7 +1783,7 @@
       const err = event && event.error;
       if (err === "aborted") return;
       if (err === "not-allowed" || err === "service-not-allowed") toast("Microphone is blocked", "Allow microphone access for Raphael in your browser settings.");
-      else if (err === "no-speech") toast("I didn't catch that", "Give it another try when you're ready.");
+      else if (err === "no-speech") toast("No speech detected", "Try again.");
       else toast("Voice input stopped", err || "Try again.");
     };
     rec.onend = () => {
@@ -1814,8 +1818,8 @@
   }
 
   function toggleManualMic() {
-    if (ui.chatBusy) { toast("One moment", "Let Raphael finish this answer first."); return; }
-    if (!SpeechRecognitionCtor) { toast("Voice input isn't available", "Open Raphael in Chrome or Edge to talk."); return; }
+    if (ui.chatBusy) { toast("Busy", "Wait for the current reply."); return; }
+    if (!SpeechRecognitionCtor) { voiceUnavailableToast(); return; }
     if (manualActive) { stopManualRec(); return; }
     if (ui.speaking) stopSpeaking();
     stopWake();
@@ -1927,7 +1931,7 @@
       a.click();
       a.remove();
       setTimeout(() => URL.revokeObjectURL(url), 1500);
-      if (out) out.textContent = "Backup saved. Keep it somewhere safe.";
+      if (out) out.textContent = "Backup saved.";
     } catch (err) {
       if (out) out.textContent = err.message || "Couldn't save a backup.";
     }
@@ -1947,7 +1951,7 @@
       renderAll();
       setView(VIEWS.includes(ui.view) ? ui.view : "chat", { rotateQuote: false, noFocus: true });
       if (out) out.textContent = "Backup restored.";
-      toast("Backup restored", "Welcome back. Everything is where you left it.");
+      toast("Backup restored", "Data replaced.");
     } catch (err) {
       if (out) out.textContent = err.message || "Couldn't restore that backup.";
       toast("Restore didn't finish", err.message || "Check that the file is a Raphael backup.");
@@ -1965,7 +1969,7 @@
     renderHistory();
     const out = $("#dataOut");
     if (out) out.textContent = "Chat history cleared.";
-    toast("Chat history cleared", "A clean page for the next conversation.");
+    toast("Chat history cleared");
   }
 
   async function resetRaphael() {
@@ -1980,7 +1984,7 @@
       renderAll();
       setView("chat", { rotateQuote: false });
       closeSettings();
-      toast("Fresh start", "Raphael is back to defaults.");
+      toast("Reset complete", "Raphael is back to defaults.");
     } catch (err) {
       toast("Reset didn't finish", err.message || "Try again.");
     }
@@ -2001,7 +2005,7 @@
       ui.settingsDirty.delete("gmailEmail");
       if (passEl) passEl.value = "";
       if (res && res.state) applyState(res.state);
-      if (out) out.textContent = pass ? "Saved. Try the connection test to be sure." : "Email saved. The saved app password was kept.";
+      if (out) out.textContent = pass ? "Saved. Run the connection test to verify." : "Email saved. The saved app password was kept.";
     } catch (err) {
       if (out) out.textContent = err.message || "Couldn't save Gmail details.";
     } finally {
@@ -2082,7 +2086,9 @@
     if (cfg.key === "handsFree" && value && !SpeechRecognitionCtor) {
       el.checked = false;
       state.settings.handsFree = false;
-      toast("Voice input isn't available", "Open Raphael in Chrome or Edge to use hands-free.");
+      toast("Voice input isn't available", IS_NATIVE
+        ? "Hands-free needs microphone speech input, which Raphael's window doesn't have yet. You can still chat by typing."
+        : "Open Raphael in Chrome or Edge to use hands-free.");
       queueSetting("handsFree", false);
       return;
     }
@@ -2092,6 +2098,7 @@
     if (cfg.key === "animated") {
       document.body.classList.toggle("no-anim", !value);
       if (orb) orb.setAnimated(!!value);
+      if (aura) aura.setAnimated(!!value);
     } else if (cfg.key === "userName") {
       updateGreetings();
       renderCore();
@@ -2114,7 +2121,7 @@
       renderCore();
     } else if (cfg.key === "handsFree") {
       if (value) {
-        toast("Hands-free on", `Say “${state.settings.wakeWord || "raphael"}” when you need me.`);
+        toast("Hands-free enabled", `Say “${state.settings.wakeWord || "raphael"}” to start a request.`);
         scheduleWake(200);
       } else stopWake();
     } else if (cfg.key === "chimes" && value) {
@@ -2264,11 +2271,16 @@
     if (e.altKey && !mod && /^[1-8]$/.test(e.key)) { e.preventDefault(); setView(VIEWS[Number(e.key) - 1]); }
   }
 
+  function initAura() {
+    const canvas = $("#aura");
+    if (!canvas || !window.RaphaelAura) return;
+    aura = new window.RaphaelAura(canvas);
+  }
+
   function initOrb() {
     const canvas = $("#orb");
     if (!canvas || !window.RaphaelOrb) return;
     orb = new window.RaphaelOrb(canvas);
-    orb.setTheme();
     canvas.addEventListener("click", toggleManualMic);
   }
 
@@ -2344,7 +2356,7 @@
       e.preventDefault();
       const input = $("#habitName");
       if (!input) return;
-      if (addHabit(input.value)) { input.value = ""; toast("Habit added", "One small step, kept daily."); }
+      if (addHabit(input.value)) { input.value = ""; toast("Habit added"); }
       else input.focus();
     });
     $("#habitList")?.addEventListener("click", (e) => {
@@ -2362,7 +2374,7 @@
       e.preventDefault();
       const t = $("#schTitle"), w = $("#schWhen");
       if (!t || !w) return;
-      if (addScheduleEntry(t.value, w.value)) { t.value = ""; w.value = ""; toast("Added to your schedule", "It will be here when you need it."); t.focus(); }
+      if (addScheduleEntry(t.value, w.value)) { t.value = ""; w.value = ""; toast("Added to schedule"); t.focus(); }
     });
     $("#schList")?.addEventListener("click", (e) => {
       const t = e.target.closest("[data-sch-toggle]");
@@ -2375,7 +2387,7 @@
       e.preventDefault();
       const input = $("#noteText");
       if (!input) return;
-      if (addNote(input.value)) { input.value = ""; toast("Noted", "Kept safe in Notes."); }
+      if (addNote(input.value)) { input.value = ""; toast("Note saved"); }
       else input.focus();
     });
     $("#noteSearch")?.addEventListener("input", renderNotes);
@@ -2391,7 +2403,7 @@
       e.preventDefault();
       const input = $("#memText");
       if (!input) return;
-      if (addMemory(input.value)) { input.value = ""; toast("Remembered", "I'll keep that close."); }
+      if (addMemory(input.value)) { input.value = ""; toast("Saved"); }
       else input.focus();
     });
     $("#memList")?.addEventListener("click", (e) => {
@@ -2408,8 +2420,8 @@
     $("#settingsTabs")?.addEventListener("click", (e) => { const b = e.target.closest(".stab[data-stab]"); if (b) switchSettingsTab(b.dataset.stab); });
     bindSettingFields();
     $("#testVoiceBtn")?.addEventListener("click", () => {
-      if (!speechSynth) { toast("Speech isn't available", "Open Raphael in Chrome or Edge."); return; }
-      speak("Hi, I'm Raphael. This is how I sound.", { force: true });
+      if (!speechSynth) { toast("Speech isn't available", IS_NATIVE ? "This computer doesn't offer speech in Raphael's window." : "Open Raphael in Chrome or Edge."); return; }
+      speak("Raphael voice test.", { force: true });
     });
     $("#testChimeBtn")?.addEventListener("click", () => playChime("focus", true));
     $("#notifyBtn")?.addEventListener("click", askNotify);
@@ -2455,9 +2467,30 @@
     window.addEventListener("beforeunload", () => { try { stopSpeaking(); stopWake(); if (manualRec) manualRec.abort(); if (speechSynth) speechSynth.cancel(); } catch (_) {} });
   }
 
+  function startWindowPresence() {
+    if (!IS_NATIVE) return;
+    const id = WINDOW_ID || "native";
+    const post = (path) => {
+      try {
+        fetch(path, {
+          method: "POST",
+          headers: { "Content-Type": "application/json", "X-Raphael-Token": TOKEN },
+          body: JSON.stringify({ id }),
+          keepalive: true,
+        }).catch(() => {});
+      } catch (_) {}
+    };
+    post("/api/window/ping");
+    setInterval(() => post("/api/window/ping"), 4000);
+    window.addEventListener("pagehide", () => post("/api/window/bye"));
+    window.addEventListener("beforeunload", () => post("/api/window/bye"));
+  }
+
   async function boot() {
     buildThemeGrid();
+    startWindowPresence();
     bindEvents();
+    initAura();
     initOrb();
     const kbd = $("#paletteKbd");
     if (kbd) kbd.textContent = IS_MAC ? "⌘K" : "Ctrl K";
@@ -2482,6 +2515,7 @@
       toast("Raphael couldn't reach its local server", err.message || "Reload the page or restart the app.");
     }
     if (orb) orb.setAnimated(state ? state.settings.animated !== false : true);
+    if (aura) aura.setAnimated(state ? state.settings.animated !== false : true);
     updateOrb();
     if (speechSynth) {
       try {

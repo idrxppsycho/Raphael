@@ -7,10 +7,11 @@
   <meta name="raphael-version" content="__VERSION__">
   <meta name="raphael-platform" content="__PLATFORM__">
   <meta name="color-scheme" content="dark light">
-  <meta name="theme-color" content="#06070c">
+  <meta name="theme-color" content="#03070d">
   <title>Raphael</title>
-  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='16' fill='%2306070c'/%3E%3Ccircle cx='32' cy='32' r='15' fill='url(%23g)'/%3E%3Cdefs%3E%3CradialGradient id='g'%3E%3Cstop stop-color='%23ffe7b0'/%3E%3Cstop offset='.55' stop-color='%23f05a5a'/%3E%3Cstop offset='1' stop-color='%237d4bff'/%3E%3C/radialGradient%3E%3C/defs%3E%3C/svg%3E">
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='16' fill='%2303070d'/%3E%3Cdefs%3E%3CradialGradient id='g' cx='.36' cy='.3'%3E%3Cstop stop-color='%23fffbe9'/%3E%3Cstop offset='.4' stop-color='%23f0c860'/%3E%3Cstop offset='1' stop-color='%23d98a1f'/%3E%3C/radialGradient%3E%3C/defs%3E%3Ccircle cx='32' cy='32' r='18' fill='url(%23g)'/%3E%3Ccircle cx='32' cy='32' r='25' fill='none' stroke='%23f0c860' stroke-opacity='.5'/%3E%3C/svg%3E">
   <link rel="stylesheet" href="style.css">
+  <script src="aura.js" defer></script>
   <script src="orb.js" defer></script>
   <script src="app.js" defer></script>
 </head>
@@ -57,12 +58,11 @@
   </svg>
 
   <div class="backdrop" aria-hidden="true">
-    <div class="aurora a1"></div>
-    <div class="aurora a2"></div>
-    <div class="aurora a3"></div>
-    <div class="grid"></div>
+    <canvas id="aura"></canvas>
     <div class="vignette"></div>
   </div>
+  <div class="hud l" aria-hidden="true"></div>
+  <div class="hud r" aria-hidden="true"></div>
 
   <div class="app" id="app">
     <header class="topbar" id="bar">
@@ -116,19 +116,19 @@
           <div class="log" id="log" role="log" aria-live="polite" aria-label="Conversation"></div>
 
           <div class="empty" id="empty">
-            <div class="empty-orb" aria-hidden="true"><span></span></div>
+            <div class="empty-orb" aria-hidden="true"></div>
             <div class="eyebrow center">raphLLM 2.0 · ready</div>
-            <h2 class="empty-title" id="emptyGreeting">Good evening, friend.</h2>
-            <p class="empty-sub">Ask me anything, or tell me what to do. I keep your notes, days and little details close — and I stay out of your way.</p>
+            <h2 class="empty-title" id="emptyGreeting">What do you need?</h2>
+            <p class="empty-sub">Type a request or give a command. Notes, days and details stay on this computer.</p>
             <div class="chips" id="chips">
               <button type="button" class="chip-btn" data-send="Plan my day"><svg class="ico"><use href="#i-spark"/></svg>Plan my day</button>
               <button type="button" class="chip-btn" data-send="Start a 25 minute focus session"><svg class="ico"><use href="#i-focus"/></svg>Start a 25 minute focus session</button>
               <button type="button" class="chip-btn" data-send="What's the weather?"><svg class="ico"><use href="#i-sun"/></svg>What's the weather?</button>
               <button type="button" class="chip-btn" data-send="Add a habit: drink water"><svg class="ico"><use href="#i-habits"/></svg>Add a habit: drink water</button>
-              <button type="button" class="chip-btn" data-send="Write in my journal: today was a good day"><svg class="ico"><use href="#i-journal"/></svg>Write in my journal</button>
+              <button type="button" class="chip-btn" data-send="Write in my journal: an ordinary day"><svg class="ico"><use href="#i-journal"/></svg>Write in my journal</button>
               <button type="button" class="chip-btn" data-send="Any new mail?"><svg class="ico"><use href="#i-mail"/></svg>Any new mail?</button>
             </div>
-            <p class="empty-note">Tap the orb or the mic to talk. Chats are saved on this computer. Online mode sends chat text to the hosted raphLLM engine; local mode stays in Ollama. raphLLM 2.0 is a hosted upstream (default gateway: two fallbacks) or a qwen3.5:4b Modelfile, not trained weights yet.</p>
+            <p class="empty-note">The orb and mic start voice input. Chats are saved on this computer. Online mode sends chat text to the hosted raphLLM engine; local mode stays in Ollama. raphLLM 2.0 is a hosted upstream (default gateway: two fallbacks) or a qwen3.5:4b Modelfile, not trained weights yet.</p>
           </div>
 
           <div class="composer-wrap">
@@ -147,7 +147,7 @@
         <aside class="core-panel panel" id="corePanel" aria-label="Raphael core">
           <div class="core-orb-wrap">
             <canvas id="orb" class="orb" aria-label="Raphael orb"></canvas>
-            <div class="orb-status" id="orbStatus">Here with you</div>
+            <div class="orb-status" id="orbStatus">Idle</div>
           </div>
           <div class="core-id">
             <div class="core-model">raphLLM <span>2.0</span></div>
@@ -173,8 +173,8 @@
         <div class="page-head">
           <div>
             <div class="eyebrow" id="todayEyebrow"></div>
-            <h1 id="todayGreeting">Good evening, friend.</h1>
-            <p class="page-sub" id="todaySub">Here's your day at a glance.</p>
+            <h1 id="todayGreeting">Today.</h1>
+            <p class="page-sub" id="todaySub">Your day at a glance.</p>
           </div>
           <button class="btn ghost" type="button" data-jump="chat"><svg class="ico"><use href="#i-spark"/></svg>Ask Raphael</button>
         </div>
@@ -184,7 +184,7 @@
             <div class="card stat-card"><div class="stat-label">Upcoming</div><div class="stat-num" id="statUpcoming">0</div><div class="stat-foot">on your schedule</div></div>
             <div class="card stat-card"><div class="stat-label">Habits</div><div class="stat-num" id="statHabits">0/0</div><div class="stat-foot">done today</div></div>
             <div class="card stat-card"><div class="stat-label">Focus</div><div class="stat-num" id="statFocus">0</div><div class="stat-foot">sessions today</div></div>
-            <div class="card stat-card"><div class="stat-label">Notes</div><div class="stat-num" id="statNotes">0</div><div class="stat-foot">saved thoughts</div></div>
+            <div class="card stat-card"><div class="stat-label">Notes</div><div class="stat-num" id="statNotes">0</div><div class="stat-foot">saved</div></div>
           </div>
 
           <div class="today-cols">
@@ -201,19 +201,19 @@
             </div>
             <div class="today-col">
               <div class="card jump-card">
-                <div class="card-head"><h2>Jump back in</h2></div>
+                <div class="card-head"><h2>Shortcuts</h2></div>
                 <div class="jump-grid">
-                  <button class="jump-btn" type="button" data-jump="focus"><span class="jump-ico"><svg class="ico"><use href="#i-focus"/></svg></span><span><strong>Start a focus session</strong><small>25 minutes, just one thing</small></span></button>
-                  <button class="jump-btn" type="button" data-jump="journal"><span class="jump-ico"><svg class="ico"><use href="#i-journal"/></svg></span><span><strong>Write in your journal</strong><small>How did today feel?</small></span></button>
-                  <button class="jump-btn" type="button" data-jump="notes"><span class="jump-ico"><svg class="ico"><use href="#i-notes"/></svg></span><span><strong>Add a note</strong><small>Catch a thought before it goes</small></span></button>
-                  <button class="jump-btn" type="button" data-jump="habits"><span class="jump-ico"><svg class="ico"><use href="#i-habits"/></svg></span><span><strong>Check off a habit</strong><small>Small steps, every day</small></span></button>
+                  <button class="jump-btn" type="button" data-jump="focus"><span class="jump-ico"><svg class="ico"><use href="#i-focus"/></svg></span><span><strong>Start a focus session</strong><small>25 minutes</small></span></button>
+                  <button class="jump-btn" type="button" data-jump="journal"><span class="jump-ico"><svg class="ico"><use href="#i-journal"/></svg></span><span><strong>Write in your journal</strong><small>Add an entry</small></span></button>
+                  <button class="jump-btn" type="button" data-jump="notes"><span class="jump-ico"><svg class="ico"><use href="#i-notes"/></svg></span><span><strong>Add a note</strong><small>Save a note</small></span></button>
+                  <button class="jump-btn" type="button" data-jump="habits"><span class="jump-ico"><svg class="ico"><use href="#i-habits"/></svg></span><span><strong>Check off a habit</strong><small>Mark one done</small></span></button>
                 </div>
               </div>
               <div class="card ask-card">
                 <div class="card-head"><h2>Ask Raphael</h2></div>
-                <p class="card-sub">Plan the day, set a reminder, or just talk it out.</p>
+                <p class="card-sub">Plan the day, set a reminder, or give a command.</p>
                 <form id="todayAsk" class="inline-form" autocomplete="off">
-                  <input id="todayInput" type="text" placeholder="What's on your mind?" aria-label="Ask Raphael">
+                  <input id="todayInput" type="text" placeholder="Type a request" aria-label="Ask Raphael">
                   <button class="send-btn" type="submit" aria-label="Send"><svg class="ico"><use href="#i-send"/></svg></button>
                 </form>
               </div>
@@ -226,8 +226,8 @@
         <div class="page-head">
           <div>
             <div class="eyebrow">Focus</div>
-            <h1>Make room for one thing.</h1>
-            <p class="page-sub">A quiet timer, gentle chimes, and a little room to breathe.</p>
+            <h1>Focus timer.</h1>
+            <p class="page-sub">A timer with optional chimes.</p>
           </div>
         </div>
         <div class="focus-layout">
@@ -244,7 +244,7 @@
               </svg>
               <div class="focus-center">
                 <div class="focus-time" id="focusTime">25:00</div>
-                <div class="focus-mode" id="focusMode">Ready when you are</div>
+                <div class="focus-mode" id="focusMode">Idle</div>
               </div>
             </div>
             <div class="focus-actions">
@@ -260,7 +260,7 @@
             </div>
             <div class="card quote-card">
               <svg class="ico"><use href="#i-spark"/></svg>
-              <p id="focusQuote">One thing at a time is still a way forward.</p>
+              <p id="focusQuote">One task at a time.</p>
             </div>
           </div>
         </div>
@@ -270,13 +270,13 @@
         <div class="page-head">
           <div>
             <div class="eyebrow">Habits</div>
-            <h1>Small steps, every day.</h1>
-            <p class="page-sub">Add a habit you want to keep. Check it off and watch the streak grow.</p>
+            <h1>Track habits.</h1>
+            <p class="page-sub">Add a habit and mark it done. Streaks are tracked.</p>
           </div>
         </div>
         <div class="card wide-card">
           <form id="addHabit" class="inline-form" autocomplete="off">
-            <input id="habitName" type="text" placeholder="e.g. Drink a glass of water" aria-label="New habit" maxlength="80">
+            <input id="habitName" type="text" placeholder="e.g. Drink water" aria-label="New habit" maxlength="80">
             <button class="btn primary" type="submit"><svg class="ico"><use href="#i-plus"/></svg>Add habit</button>
           </form>
           <div id="habitList" class="stack-list"></div>
@@ -287,8 +287,8 @@
         <div class="page-head">
           <div>
             <div class="eyebrow">Journal</div>
-            <h1>A quiet page for your thoughts.</h1>
-            <p class="page-sub">How did today feel? Pick a mood and write a few lines.</p>
+            <h1>Journal entries.</h1>
+            <p class="page-sub">Pick a mood and write an entry.</p>
           </div>
         </div>
         <div class="journal-layout">
@@ -301,11 +301,11 @@
               <button class="mood-btn" type="button" data-mood="low"><span class="mood-dot"></span>Low</button>
               <button class="mood-btn" type="button" data-mood="rough"><span class="mood-dot"></span>Rough</button>
             </div>
-            <textarea id="journalText" rows="6" placeholder="Today felt like…" maxlength="4000" aria-label="Journal entry"></textarea>
+            <textarea id="journalText" rows="6" placeholder="Entry…" maxlength="4000" aria-label="Journal entry"></textarea>
             <div class="editor-foot"><span id="journalCount" class="hint"></span><button class="btn primary" id="saveJournal" type="button"><svg class="ico"><use href="#i-check"/></svg>Save entry</button></div>
           </div>
           <div class="journal-entries">
-            <div class="section-label">Earlier pages</div>
+            <div class="section-label">Earlier entries</div>
             <div id="journalList" class="stack-list"></div>
           </div>
         </div>
@@ -315,8 +315,8 @@
         <div class="page-head">
           <div>
             <div class="eyebrow">Schedule</div>
-            <h1>Your time, laid out.</h1>
-            <p class="page-sub">Appointments, reminders and plans live here. Add one in plain words.</p>
+            <h1>Appointments and reminders.</h1>
+            <p class="page-sub">Add an appointment or reminder in plain words.</p>
           </div>
         </div>
         <div class="card wide-card">
@@ -333,14 +333,14 @@
         <div class="page-head">
           <div>
             <div class="eyebrow">Notes</div>
-            <h1>Little thoughts, kept safe.</h1>
-            <p class="page-sub">Jot something down before it slips away. Pin the ones you need close.</p>
+            <h1>Saved notes.</h1>
+            <p class="page-sub">Add a note. Pin the ones you need.</p>
           </div>
           <button class="btn ghost" id="exportNotes" type="button"><svg class="ico"><use href="#i-download"/></svg>Export Markdown</button>
         </div>
         <div class="card wide-card">
           <form id="addNote" class="inline-form" autocomplete="off">
-            <input id="noteText" type="text" placeholder="Write a quick note…" aria-label="New note" maxlength="1000">
+            <input id="noteText" type="text" placeholder="New note…" aria-label="New note" maxlength="1000">
             <button class="btn primary" type="submit"><svg class="ico"><use href="#i-plus"/></svg>Add note</button>
           </form>
           <div class="search-row"><svg class="ico"><use href="#i-search"/></svg><input id="noteSearch" type="search" placeholder="Search notes" aria-label="Search notes"></div>
@@ -352,8 +352,8 @@
         <div class="page-head">
           <div>
             <div class="eyebrow">Memory</div>
-            <h1>Things Raphael remembers.</h1>
-            <p class="page-sub">Facts you tell Raphael to keep — the small things that make answers feel personal.</p>
+            <h1>Stored facts.</h1>
+            <p class="page-sub">Facts Raphael keeps for context.</p>
           </div>
         </div>
         <div class="card wide-card">
@@ -362,7 +362,7 @@
             <button class="btn primary" type="submit"><svg class="ico"><use href="#i-plus"/></svg>Remember</button>
           </form>
           <div id="memList" class="stack-list"></div>
-          <p class="hint">You can also say “Remember that I park on level 3.”</p>
+          <p class="hint">Or say: “Remember that I park on level 3.”</p>
         </div>
       </section>
     </main>
@@ -399,7 +399,7 @@
       <div class="settings-body">
         <section class="stab-panel on" data-panel="general">
           <div class="field-grid">
-            <label class="field"><span>Your name</span><input id="setName" type="text" placeholder="What should I call you?" maxlength="40" autocomplete="off"></label>
+            <label class="field"><span>Your name</span><input id="setName" type="text" placeholder="Your name" maxlength="40" autocomplete="off"></label>
             <label class="field"><span>Home city <small>for weather</small></span><input id="setCity" type="text" placeholder="e.g. Boston" maxlength="60" autocomplete="off"></label>
             <label class="field"><span>Temperature units</span><select id="setUnits"><option value="imperial">Fahrenheit (°F)</option><option value="metric">Celsius (°C)</option></select></label>
             <label class="field"><span>Open to this view</span><select id="setStart"><option value="chat">Chat</option><option value="today">Today</option><option value="focus">Focus</option><option value="habits">Habits</option><option value="journal">Journal</option></select></label>
@@ -419,7 +419,7 @@
 
         <section class="stab-panel" data-panel="voice">
           <div class="field-grid">
-            <label class="field"><span>Speak replies</span><select id="setSpeakMode"><option value="voiceOnly">Only when I speak to Raphael</option><option value="always">Always</option><option value="never">Never</option></select></label>
+            <label class="field"><span>Speak replies</span><select id="setSpeakMode"><option value="voiceOnly">Only for voice input</option><option value="always">Always</option><option value="never">Never</option></select></label>
             <label class="field"><span>Voice</span><select id="setVoice"><option value="">Best available</option></select></label>
             <label class="field"><span>Rate <small id="rateVal">1.0×</small></span><input id="setRate" type="range" min="0.7" max="1.3" step="0.05"></label>
             <label class="field"><span>Pitch <small id="pitchVal">1.0</small></span><input id="setPitch" type="range" min="0.7" max="1.3" step="0.05"></label>
@@ -428,9 +428,9 @@
             <button class="btn ghost" id="testVoiceBtn" type="button"><svg class="ico"><use href="#i-mic"/></svg>Test voice</button>
             <span class="hint" id="voiceSupport"></span>
           </div>
-          <label class="toggle"><input id="setHandsFree" type="checkbox"><span></span><div><strong>Hands-free wake word</strong><small>Listen quietly for your wake word, then answer. It pauses while Raphael speaks.</small></div></label>
+          <label class="toggle"><input id="setHandsFree" type="checkbox"><span></span><div><strong>Hands-free wake word</strong><small>Listen for your wake word, then answer. Pauses while Raphael speaks.</small></div></label>
           <label class="field narrow"><span>Wake word</span><input id="setWakeWord" type="text" placeholder="raphael" maxlength="24" autocomplete="off"></label>
-          <label class="toggle"><input id="setChimes" type="checkbox"><span></span><div><strong>Gentle chimes</strong><small>Soft tones made inside the app for focus and reminders. No files are downloaded.</small></div></label>
+          <label class="toggle"><input id="setChimes" type="checkbox"><span></span><div><strong>Chimes</strong><small>Tones made inside the app for focus and reminders. No files are downloaded.</small></div></label>
           <div class="inline-actions"><button class="btn ghost" id="testChimeBtn" type="button"><svg class="ico"><use href="#i-focus"/></svg>Play a test chime</button></div>
         </section>
 

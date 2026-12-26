@@ -49,15 +49,18 @@ A weight-trained raphLLM is the goal one day. Until then, the HUD, the Modelfile
 - **Today**: weather, upcoming schedule, habits and a quick ask box.
 - **Focus**: 25/5/15-minute timer with a calm ring and session count.
 - **Habits**, **Journal**, **Schedule**, **Notes** (with Markdown export) and **Memory**.
-- **HUD extras**: nine themes, command palette, speech output and hands-free wake word (when the browser supports it), gentle chimes, full screen, and a core panel with live system stats.
+- **HUD extras**: nine themes, command palette, speech replies and hands-free wake word (in a browser that supports microphone speech recognition; Raphael's own window has no speech input, so type or use your computer's dictation), gentle chimes, full screen, and a core panel with live system stats.
+- **Classic Raphael look**: ink-and-gold palette, serif display headings, a golden orb wrapped in rotating ring text, the full-screen aura with light rays, bokeh, drifting feathers and HUD digit strips down the edges.
+- **Raphael's own window**: the desktop app opens in a Raphael window (WKWebView on macOS, WebView2 on Windows). It does not bounce open a browser tab or a separate Chrome or Edge window.
 - **Tools with guardrails**: opening apps and sites, creating documents, finding files, clipboard, screenshot, disk and system info, web search, news and mail. Sensitive actions — sending email, power actions, closing apps and quitting Raphael — need explicit confirmation before they run.
-- **Single instance**: a second launch reuses the Raphael window already running on port 8765.
+- **Single instance**: a second launch reuses the local Raphael server already running on port 8765. Its window shares the same data, and the server stays up until every Raphael window is closed.
 
 ## Quick start
 
-Run from source with Python 3 (standard library only, no `pip install` needed):
+Run from source with Python 3 (the app and gateway use only the standard library; `pywebview` is optional for the app window):
 
 ```bash
+python3 -m pip install pywebview   # optional: opens Raphael in its own window
 python3 -m raphael
 ```
 
@@ -66,7 +69,9 @@ Or use the launchers in the repo root:
 - macOS: double-click `Raphael.command`, or run `./Raphael.command`
 - Windows: double-click `Raphael.cmd`
 
-Raphael serves the HUD at `http://127.0.0.1:8765` and opens it in your browser. The defaults point online mode at `https://raphael-host.onrender.com`, with local mode available at `http://127.0.0.1:11434`. Change either in **Settings → Advanced**.
+Raphael starts its local server at `http://127.0.0.1:8765` and opens its own app window. If `pywebview` is not installed, it falls back to your default web browser; pass `--browser` to choose the browser on purpose, or `--no-browser` to run only the local server. The built desktop apps bundle `pywebview`, so they always open the Raphael window. The defaults point online mode at `https://raphael-host.onrender.com`, with local mode available at `http://127.0.0.1:11434`. Change either in **Settings → Advanced**.
+
+The hosted status page at `https://raphael-host.onrender.com` is the only public website: it shows which raphLLM engines are live, confirms the gateway is awake, and links the downloads. The app itself is a local program, not a website.
 
 ### Build the desktop apps
 
@@ -78,7 +83,7 @@ bash packaging/build-macos.sh --version 2.0.0 --out dist
 powershell -ExecutionPolicy Bypass -File packaging\build-windows.ps1 -Version 2.0.0
 ```
 
-The GitHub workflow `.github/workflows/build-apps.yml` builds both apps on a `v*` tag and attaches them to the release. Local builds are unsigned, so macOS Gatekeeper and Windows SmartScreen will warn until the apps are signed.
+The builders install and bundle `pywebview` so each app opens in its own window: WebKit (WKWebView) on macOS and Microsoft Edge WebView2 on Windows. macOS builds add `NSAllowsLocalNetworking` so the window can load the local HUD, and downloads (backups and Markdown exports) use the native save dialog. Windows needs the Microsoft Edge WebView2 Runtime, which ships with Windows 11 and current Windows 10. The GitHub workflow `.github/workflows/build-apps.yml` builds both apps on a `v*` tag and attaches them to the release. Local builds are unsigned, so macOS Gatekeeper and Windows SmartScreen will warn until the apps are signed.
 
 ## Host the raphLLM gateway
 
@@ -137,8 +142,8 @@ The gateway smoke tests include the primary success path, fallback to fallback 1
 ## Project layout
 
 ```
-raphael/            local app: server, brain, tools, instant commands, store, UI
-raphael/ui/         vanilla HUD (HTML, CSS, JS, orb canvas)
+raphael/            local app: server, desktop window, brain, tools, instant commands, store, UI
+raphael/ui/         vanilla HUD (HTML, CSS, JS, classic aura, golden orb, ring text)
 models/raphllm/     Ollama Modelfile built on qwen3.5:4b
 host/               hosted raphLLM gateway and public status page
 packaging/          macOS and Windows app builders
@@ -155,4 +160,5 @@ Raphael.cmd         Windows launcher
 - raphLLM is not trained weights yet. Online quality and availability depend on the free upstream models; local quality depends on `qwen3.5:4b` running in Ollama.
 - Fallbacks share the same OpenRouter key and free-tier limits. OpenRouter's `:free` models allow 20 requests per minute and 50 requests per day (1,000 per day once the account has bought at least $10 of credits in total). Failed attempts count, and the daily cap resets at 00:00 UTC. Two fallbacks help when one upstream is busy or broken; they do not add separate quota. If all three engines are busy, rate-limited, or out of quota, Raphael says so plainly and suggests Local mode instead of pretending to answer. Adding $10 of OpenRouter credits once raises the free daily cap to 1,000 requests; separate provider keys would be needed for truly independent quota.
 - Desktop builds produced from source are unsigned. Sign and notarize them before sharing widely.
-- Windows builds are produced by PowerShell or GitHub Actions and must be tested on Windows; speech and wake-word support depend on the browser.
+- The desktop apps open in Raphael's own window through `pywebview` (WKWebView on macOS, WebView2 on Windows). Running from source without `pywebview` falls back to your default browser. Speech input (microphone recognition and hands-free wake word) is not available inside Raphael's WebKit window; it works in Chrome or Edge. Speech output works where the web view offers system voices.
+- Windows builds are produced by PowerShell or GitHub Actions and must be tested on Windows; the Windows app needs the Microsoft Edge WebView2 Runtime.

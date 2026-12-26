@@ -40,7 +40,7 @@ def fetch(url, timeout=10, max_bytes=600000):
     except urllib.error.HTTPError as e:
         raise WebError("The service answered with an error (%s)." % e.code)
     except urllib.error.URLError as e:
-        raise WebError("I couldn't reach the internet just now (%s)." % getattr(e, "reason", "network error"))
+        raise WebError("Couldn't reach the internet (%s)." % getattr(e, "reason", "network error"))
     except Exception as e:
         raise WebError("That lookup didn't finish: %s" % (str(e) or "network error"))
 
@@ -61,7 +61,7 @@ def _clean_html(text):
 def geocode(city):
     city = str(city or "").strip()
     if not city:
-        raise WebError("Which city should I check?")
+        raise WebError("Which city?")
     url = "https://geocoding-api.open-meteo.com/v1/search?" + urllib.parse.urlencode(
         {"name": city, "count": 1, "language": "en", "format": "json"})
     data = get_json(url, timeout=6)
@@ -174,8 +174,8 @@ def web_search(query, limit=5):
         add(*item)
     if not results:
         if ddg_error is not None and wiki_error is not None:
-            raise WebError("Search services are busy right now. Try again in a moment.")
-        raise WebError("I couldn't find anything solid on that. Want to try different words?")
+            raise WebError("Search services are busy. Try again.")
+        raise WebError("No results found. Try different words.")
     return results[:limit]
 
 

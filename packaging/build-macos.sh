@@ -66,8 +66,8 @@ if [ ! -x "$VENV/bin/python" ]; then
   echo "Making a private build folder (once)..."
   python3 -m venv "$VENV"
 fi
-echo "Installing PyInstaller..."
-"$VENV/bin/python" -m pip install --quiet --upgrade pip pyinstaller
+echo "Installing PyInstaller and pywebview..."
+"$VENV/bin/python" -m pip install --quiet --upgrade pip pyinstaller pywebview
 
 rm -rf build "$OUT/Raphael.app" "$OUT/Raphael.dmg"
 mkdir -p "$OUT" build
@@ -80,6 +80,8 @@ PY_ARGS=(
   --osx-bundle-identifier com.raphael.assistant
   --paths "$ROOT"
   --collect-submodules raphael
+  --collect-all webview
+  --hidden-import webview.platforms.cocoa
   --add-data "$ROOT/raphael/ui:raphael/ui"
   --distpath "$OUT"
   --workpath build
@@ -118,6 +120,10 @@ if [ -f "$PLIST" ]; then
     /usr/libexec/PlistBuddy -c "Set :$key $value" "$PLIST" 2>/dev/null \
       || /usr/libexec/PlistBuddy -c "Add :$key string $value" "$PLIST"
   done
+  # The app window loads the HUD from Raphael's own local server.
+  /usr/libexec/PlistBuddy -c "Add :NSAppTransportSecurity dict" "$PLIST" 2>/dev/null || true
+  /usr/libexec/PlistBuddy -c "Add :NSAppTransportSecurity:NSAllowsLocalNetworking bool true" "$PLIST" 2>/dev/null \
+    || /usr/libexec/PlistBuddy -c "Set :NSAppTransportSecurity:NSAllowsLocalNetworking true" "$PLIST"
 fi
 
 if [ -n "$IDENTITY" ]; then

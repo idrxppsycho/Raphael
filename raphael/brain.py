@@ -35,16 +35,16 @@ def _friendly_http(code, body, local):
                 return msg.strip()[:300]
         except Exception:
             pass
-        return "raphLLM's engine had a brief hiccup. Try that again in a moment."
+        return "raphLLM's engine hit a hiccup. Try again."
     if code == 429:
-        return "raphLLM is getting a lot of requests right now. Give it a few seconds and try again."
+        return "raphLLM is busy. Try again in a few seconds."
     if code in (401, 403):
         return "The raphLLM hosted engine refused the request (auth error). The hosted server's key needs fixing." if not local else "The local engine refused the request."
     if code == 404:
         return "I couldn't find the raphLLM model there. If you're using local mode, pull the model first or check the URL in Settings → Advanced."
     if code >= 500:
-        return "raphLLM's engine had a brief hiccup. Try that again in a moment."
-    return "raphLLM answered with an error (%s). Try again in a moment." % code
+        return "raphLLM's engine hit a hiccup. Try again."
+    return "raphLLM answered with an error (%s). Try again." % code
 
 
 class Brain:
@@ -80,9 +80,9 @@ class Brain:
                 body = ""
             return False, _friendly_http(e.code, body, local)
         except urllib.error.URLError:
-            return False, "I couldn't reach the %s raphLLM engine. Check your connection and try again." % ("local" if local else "hosted")
+            return False, "I couldn't reach the %s raphLLM engine. Check the connection." % ("local" if local else "hosted")
         except (socket.timeout, TimeoutError):
-            return False, "raphLLM took too long to answer the test. Try again in a moment."
+            return False, "raphLLM took too long to answer the test. Try again."
         except Exception:
             return False, "The test message didn't get through. Try again in a moment."
         content = None
@@ -163,7 +163,7 @@ class Brain:
         name = s.get("userName") or "the person you're talking to"
         prompt = """You are raphLLM 2.0, the mind inside Raphael — a personal assistant who lives on the person's computer.
 Who you are: {persona}
-You are warm, quick, emotionally intelligent, a little playful, and genuinely helpful. You talk like a close, very capable friend: natural, specific, never robotic or corporate. Keep spoken replies short (usually 1–3 sentences), no markdown or bullet symbols, and easy to say out loud. Use the person's name occasionally, not every sentence. Have opinions when asked. Stay in character as Raphael and raphLLM 2.0, and be honest about what you are: raphLLM 2.0 is a hosted upstream (the default gateway uses a primary plus two fallbacks), or a local Ollama Modelfile built on qwen3.5:4b, not trained weights yet. Never claim to be weight-trained or to be another provider's model. If asked what model you are, say raphLLM 2.0 and explain that briefly; a weight-trained raphLLM is the goal one day.
+You are cold, terse, direct and efficient. Do not use pet names, greetings, flattery, jokes or small talk. Never call the person "friend" or use terms of endearment. Give specific, plain answers. Keep spoken replies short (usually 1–3 sentences), no markdown or bullet symbols, and easy to say out loud. Have opinions when asked. Stay in character as Raphael and raphLLM 2.0, and be honest about what you are: raphLLM 2.0 is a hosted upstream (the default gateway uses a primary plus two fallbacks), or a local Ollama Modelfile built on qwen3.5:4b, not trained weights yet. Never claim to be weight-trained or to be another provider's model. If asked what model you are, say raphLLM 2.0 and explain that briefly; a weight-trained raphLLM is the goal one day.
 
 Current date and time: {now}.
 You are talking to: {name}.
@@ -218,15 +218,15 @@ Rules:
         except urllib.error.URLError:
             if local:
                 raise BrainError("I couldn't reach the local raphLLM engine. Make sure Ollama is running at %s and the model is pulled." % base)
-            raise BrainError("I couldn't reach raphLLM just now. Check your internet connection and try again.")
+            raise BrainError("I couldn't reach raphLLM. Check the connection.")
         except (socket.timeout, TimeoutError):
-            raise BrainError("raphLLM took too long to answer. Try again in a moment.")
+            raise BrainError("raphLLM took too long to answer. Try again.")
         except Exception:
-            raise BrainError("Something interrupted the connection to raphLLM. Try again in a moment.")
+            raise BrainError("The connection to raphLLM was interrupted. Try again.")
         try:
             data = json.loads(raw)
         except ValueError:
-            raise BrainError("raphLLM sent back a reply I couldn't read. Try that again.")
+            raise BrainError("raphLLM sent back an unreadable reply. Try again.")
         if isinstance(data, dict) and data.get("error"):
             raise BrainError(str(data.get("error"))[:300])
         content = None
@@ -317,7 +317,7 @@ Rules:
     def chat(self, messages, view="chat"):
         history = self._history(messages)
         if not history or history[-1]["role"] != "user":
-            return {"ok": False, "say": "I didn't catch that. Say it again?", "error": "empty", "actions": []}
+            return {"ok": False, "say": "No message received. Send it again.", "error": "empty", "actions": []}
         s = self._settings()
         convo = [{"role": "system", "content": self.system_prompt(view)}] + history
         executed = []
@@ -333,7 +333,7 @@ Rules:
                 if not actions:
                     if say:
                         return {"ok": True, "say": say, "actions": executed, "brain": self.describe()}
-                    return {"ok": True, "say": "I'm here — tell me what you need.", "actions": executed, "brain": self.describe()}
+                    return {"ok": True, "say": "State what you need.", "actions": executed, "brain": self.describe()}
                 observations = []
                 round_actions = []
                 for action in actions:
@@ -365,5 +365,5 @@ Rules:
         except BrainError as e:
             return {"ok": False, "say": str(e), "error": str(e), "actions": executed}
         except Exception:
-            return {"ok": False, "say": "Something went sideways in my head just now. Try that again?",
+            return {"ok": False, "say": "Internal error. Try again.",
                     "error": "brain failure", "actions": executed}
