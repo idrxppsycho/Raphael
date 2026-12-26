@@ -260,9 +260,10 @@ def main():
               and "Fallback 1" in page and "Fallback 2" in page
               and ("127.0.0.1:%d" % fake_port) in page,
               "missing page facts")
-        check("status page explains raphLLM and privacy honestly",
+        check("status page explains raphLLM, privacy and quota honestly",
               "not trained weights" in page.lower() and "qwen3.5:4b" in page
-              and "hosted upstream with two fallbacks" in page and "a weight-trained raphLLM is the goal one day" in page,
+              and "hosted upstream with two fallbacks" in page and "a weight-trained raphLLM is the goal one day" in page
+              and "daily cap" in page.lower() and "Local mode" in page,
               "page copy missing honest claims")
         check("status page links the repository", "github.com/idrxppsycho/Raphael" in page)
         check("status page fills every placeholder", not re.search(r"__[A-Z][A-Z_]*__", page),
