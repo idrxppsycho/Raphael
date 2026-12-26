@@ -1,6 +1,6 @@
 {
   "version": "2.1.0",
-  "notes": "Raphael 2.1 is here: Download and install now deletes the old app and puts the new one in its place, Check for updates finds 2.1 right away, Raphael.command always opens the newest copy, and the window, replies and server page are tighter and cleaner.",
+  "notes": "Raphael 2.1 is here: Download and install removes the old app and puts the new one in its place, Check for updates finds 2.1 right away, and Raphael.command always opens the newest copy.",
   "page": "https://github.com/idrxppsycho/Raphael/releases/latest",
   "mac": "https://github.com/idrxppsycho/Raphael/releases/download/v2.1.0/Raphael.dmg",
   "win": "https://github.com/idrxppsycho/Raphael/releases/download/v2.1.0/Raphael.exe",
