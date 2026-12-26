@@ -102,6 +102,7 @@ h1{
 h1 em{font-style:normal; color:var(--gold)}
 .lede{max-width:560px; margin:12px auto 0; color:var(--dim); font-size:14.5px}
 .lede b{color:var(--text); font-weight:500}
+.quota-note{max-width:560px; margin:9px auto 0; color:var(--faint); font-size:12px}
 .pill{
   display:inline-flex; align-items:center; gap:9px; margin-top:18px;
   border:1px solid var(--line); border-radius:99px; padding:6px 15px;
@@ -184,6 +185,7 @@ footer a{color:var(--dim); text-decoration:none; border-bottom:1px solid var(--l
     <h1>raphLLM is <em>awake</em>.</h1>
     <p class="lede">A warm mind. <b>raphLLM 2.0 is a hosted upstream with __FALLBACK_PHRASE__, or a local Ollama Modelfile built on qwen3.5:4b.</b> It is not trained weights yet &mdash; a weight-trained raphLLM is the goal one day.</p>
     <div class="pill" id="status" role="status" aria-live="polite"><span class="dot"></span>Checking the line</div>
+    <p class="quota-note">Free hosted models share a daily cap. If every engine is rate-limited, switch to Local mode in Settings &rarr; Advanced.</p>
   </header>
 
   <section class="grid" aria-label="raphLLM status">
