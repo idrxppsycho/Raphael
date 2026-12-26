@@ -1,15 +1,11 @@
-// Drive the running Raphael page in a headless Chrome, like a person would,
-// and print what happened. tests/app.py starts the page and this file.
-//
-//   bun tests/drive.mjs <debug-port> <page-url>
-//
-// It prints one JSON line: {"checks":[{"name":..., "ok":..., "detail":...}]}
+// Drives the Raphael HUD in headless Chrome and prints one JSON line of checks.
+// Usage: bun tests/drive.mjs <debug-port> <page-url>
 
 const [port, pageUrl] = process.argv.slice(2);
 const base = `http://127.0.0.1:${port}`;
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const checks = [];
-const note = (name, ok, detail = "") => checks.push({ name, ok, detail: String(detail).slice(0, 300) });
+const note = (name, ok, detail = "") => checks.push({ name, ok: !!ok, detail: String(detail).slice(0, 300) });
 
 async function openTab(url) {
   for (let i = 0; i < 80; i++) {
@@ -17,18 +13,28 @@ async function openTab(url) {
       const r = await fetch(`${base}/json/new?${encodeURIComponent(url)}`, { method: "PUT" });
       if (r.ok) return await r.json();
     } catch {}
-    await sleep(250);
+    await sleep(200);
   }
   throw new Error("headless Chrome did not answer on " + base);
 }
 
-const tab = await openTab(pageUrl);
+const tab = await openTab("about:blank");
 const ws = new WebSocket(tab.webSocketDebuggerUrl);
 let nextId = 0;
 const waiting = new Map();
+const pageErrors = [];
 ws.onmessage = (e) => {
   const m = JSON.parse(e.data);
-  if (m.id && waiting.has(m.id)) { waiting.get(m.id)(m); waiting.delete(m.id); }
+  if (m.id && waiting.has(m.id)) { waiting.get(m.id)(m); waiting.delete(m.id); return; }
+  if (m.method === "Runtime.exceptionThrown") {
+    const d = m.params && m.params.exceptionDetails;
+    pageErrors.push((d && d.exception && d.exception.description) || (d && d.text) || "page exception");
+  } else if (m.method === "Log.entryAdded") {
+    const en = m.params && m.params.entry;
+    if (en && en.level === "error") pageErrors.push(`${en.source || "log"}: ${en.text || ""}`);
+  } else if (m.method === "Runtime.consoleAPICalled" && m.params && m.params.type === "error") {
+    pageErrors.push("console: " + (m.params.args || []).map((a) => a.value || a.description || "").join(" "));
+  }
 };
 await new Promise((ok, bad) => { ws.onopen = ok; ws.onerror = () => bad(new Error("cannot talk to the page")); });
 
@@ -47,334 +53,199 @@ async function js(code) {
   return r.result.value;
 }
 
-async function until(code, ms = 20000) {
+async function until(code, ms = 15000) {
   const end = Date.now() + ms;
   let last;
   while (Date.now() < end) {
     try { last = await js(code); if (last) return last; } catch (e) { last = String(e.message); }
-    await sleep(200);
+    await sleep(150);
   }
   return false;
 }
 
-const reply = (text) => `(() => { const b = [...document.querySelectorAll('#log .bot .bubble')].map((x) => x.textContent); return b.find((t) => t.includes(${JSON.stringify(text)})) || ''; })()`;
-const ask = (text) => `(() => { const i = document.querySelector('#input'); i.value = ${JSON.stringify(text)}; i.dispatchEvent(new Event('input', { bubbles: true })); document.querySelector('#composer').requestSubmit(); return true; })()`;
+const textOfAll = (selector) => `Array.from(document.querySelectorAll(${JSON.stringify(selector)})).map((e) => e.textContent || "")`;
+const countReplies = (needle) => `(${textOfAll("#log .msg.assistant:not(.thinking-row) .msg-text")}).filter((t) => t.includes(${JSON.stringify(needle)})).length`;
+const waitReply = (needle, ms = 20000) => until(`(() => { const a = ${textOfAll("#log .msg.assistant:not(.thinking-row) .msg-text")}; return a.find((t) => t.includes(${JSON.stringify(needle)})) || ""; })()`, ms);
+const isIdle = `(() => { const b = document.querySelector("#sendBtn"); return !!b && !b.disabled && !document.querySelector(".thinking-row"); })()`;
+const waitIdle = (ms = 15000) => until(isIdle, ms);
+const ask = (text) => js(`(() => { const i = document.querySelector("#input"); if (!i) return false; i.value = ${JSON.stringify(text)}; i.dispatchEvent(new Event("input", { bubbles: true })); const f = document.querySelector("#composer"); if (f.requestSubmit) f.requestSubmit(); else f.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true })); return true; })()`);
+const click = (selector) => js(`(() => { const el = document.querySelector(${JSON.stringify(selector)}); if (!el) return false; el.click(); return true; })()`);
+const booted = `(() => { const chip = document.querySelector("#brainChip"); return !!document.querySelector("#input") && !!document.querySelector("#composer") && chip && chip.dataset.state === "ok"; })()`;
 
 try {
-  // 1. The window opens on the chat.
-  const loaded = await until("!!document.querySelector('#input') && !!document.querySelector('#composer')", 30000);
-  note("the window opens", !!loaded, loaded ? "" : "no chat box after 30 s");
+  await send("Runtime.enable");
+  await send("Log.enable");
+  await send("Page.enable");
+  await send("Page.navigate", { url: pageUrl });
+  const up = await until(booted, 30000);
+  note("the HUD boots and raphLLM status turns ready", !!up, up ? "" : "page or brain status did not become ready");
+  if (!up) throw new Error("HUD did not boot");
 
-  // 2. It says which system it is on.
-  const plat = await js("window.__raphPlat");
-  note("it knows this is a Mac", plat === "darwin", plat);
-  const qs = await until("(() => { const q = document.querySelector('#quickstart'); return q && !q.hidden && document.querySelectorAll('#qsThemes button').length === 8 && document.querySelectorAll('#qsVoices button').length >= 4 ? true : false; })()", 8000);
-  note("the welcome card offers themes and voices", !!qs);
-  const qvoice = await js("(() => { const b = [...document.querySelectorAll('#qsVoices button')]; const t = b.find((x) => x.dataset.cast === 'tsundere'); if (!t) return ''; t.click(); return 'ok'; })()");
-  const castSet = await until("window.raphael.getSettings().then((s) => s.voiceCast === 'tsundere')", 5000);
-  note("a welcome voice pick is saved", qvoice === "ok" && !!castSet, qvoice);
-  await js("window.raphael.setSettings({ voiceCast: 'system' })");
+  note("page title is Raphael", (await js("document.title")) === "Raphael");
+  const meta = await js(`(() => { const m = (n) => (document.querySelector('meta[name="' + n + '"]') || {}).content || ""; return { version: m("raphael-version"), platform: m("raphael-platform"), token: m("raphael-token") }; })()`);
+  note("version and platform metadata are filled in", meta.version === "2.0.0" && !!meta.platform && meta.token.length > 10, JSON.stringify(meta));
+  note("brain label names raphLLM 2.0", ((await js(`(document.querySelector("#brainLabel") || {}).textContent || ""`)) || "").includes("raphLLM 2.0"));
+  const coreNote = await js(`(document.querySelector(".core-note") || {}).textContent || ""`);
+  note("core panel states raphLLM's real shape and promise",
+    /hosted upstream/i.test(coreNote) && /2 fallbacks/i.test(coreNote) && /qwen3\.5:4b/.test(coreNote)
+    && /not trained weights/i.test(coreNote) && /one day/i.test(coreNote), coreNote);
+  const emptyNote = await js(`(document.querySelector(".empty-note") || {}).textContent || ""`);
+  note("chat empty state explains online sharing and raphLLM honestly",
+    /online mode sends chat text/i.test(emptyNote) && /hosted raphLLM engine/i.test(emptyNote)
+    && /not trained weights/i.test(emptyNote) && /two fallbacks/i.test(emptyNote), emptyNote);
 
-  // 3. A normal message goes to the model and comes back.
-  await js(ask("hello from the test"));
-  const answer = await until(reply("ok from the fake model"), 25000);
-  note("the model answers", !!answer, answer || "no answer after 25 s");
-  note("the answer keeps the Notice label", /^Notice: /.test(String(answer || "")) || !answer, answer);
-  const saved = await js("localStorage.getItem('rph_chat') || ''");
-  note("the chat is saved on this computer", saved.includes("ok from the fake model"), saved.slice(0, 120));
+  const plat = await js("navigator.platform");
+  note("platform meta matches this computer", (meta.platform === "macOS" && /Mac/i.test(plat)) || (meta.platform === "Windows" && /Win/i.test(plat)) || meta.platform === "Linux", `${meta.platform} / ${plat}`);
 
-  // 4. A plain command skips the model.
-  await js(ask("what can you do"));
-  const helped = await until(reply("Here are a few things I can do"), 15000);
-  note("a plain command answers without the model", !!helped, helped || "no help text");
+  await ask("hello from the test");
+  const answer = await waitReply("Hey from the fake raphLLM.", 25000);
+  await waitIdle();
+  note("a normal message gets a raphLLM answer", !!answer, answer || "no assistant reply");
+  const userBubbles = await js(textOfAll("#log .msg.user .msg-user-bubble"));
+  note("the user message is shown", userBubbles.some((t) => t.includes("hello from the test")), JSON.stringify({ bubbles: userBubbles, rows: await js(`document.querySelectorAll("#log .msg").length`) }).slice(0, 250));
 
-  // 5. Settings opens, says the version, and shows this device.
-  await js("document.querySelector('#settingsBtn').click()");
-  const open = await until("document.querySelector('#drawer').classList.contains('open')", 8000);
-  note("Settings opens", !!open);
-  const ver = await until("(() => { const v = document.querySelector('#verNow'); return v && v.textContent.includes('0.9.0') ? v.textContent : ''; })()", 8000);
-  note("Settings names the version", !!ver, ver || "no version line");
-  note("Settings has the Crunchyroll login button", await js("!!document.getElementById('crLogin')"));
-  const dev = await js("(document.querySelector('#devOs') || {}).textContent || ''");
-  note("This device names the Mac and the browser", /^Mac · \w+ · notifications/.test(dev), dev);
-  const swatches = await js("document.querySelectorAll('#swatches button').length");
-  note("Settings has eight themes", swatches === 8, swatches);
-  await js("document.querySelector('#tabs button[data-tab=\"look\"]').click(); document.querySelector('#swatches button[data-theme=\"sakura\"]').click(); true");
-  const themed = await until("document.documentElement.dataset.theme === 'sakura' && (document.querySelector('#themeName') || {}).textContent === 'Sakura'", 5000);
-  note("a theme applies from its swatch", !!themed, await js("document.documentElement.dataset.theme"));
-  await js("document.querySelector('#swatches button[data-theme=\"midnight\"]').click(); true");
-  await js("document.querySelector('#tabs button[data-tab=\"voice\"]').click(); true");
-  const casts = await js("[...document.querySelectorAll('#voiceCast option')].map((o) => o.textContent)");
-  note("the Voice tab offers anime casts", Array.isArray(casts) && casts.length >= 9 && casts.includes("Shonen Hero") && casts.includes("Tsundere Rival"), (casts || []).join(", "));
-  await js("(() => { const c = document.querySelector('#voiceCast'); c.value = 'shonen'; c.dispatchEvent(new Event('change', { bubbles: true })); return true; })()");
-  const castHint = await until("(() => { const h = document.querySelector('#castHint'); return h && h.textContent.indexOf(\"Hi, I'm Raphael. This is how I sound.\") >= 0 ? h.textContent : ''; })()", 5000);
-  note("a voice cast shows the default line", !!castHint, castHint || "no hint");
-  const sameLine = await js("(() => { const c = document.querySelectorAll('#voiceCast option').length; return c >= 10 && Object.values(CASTS).every((x) => x.sample === DEFAULT_VOICE_LINE); })()");
-  note("every voice cast says the same line", !!sameLine);
-  await js("(() => { const c = document.querySelector('#voiceCast'); c.value = 'system'; c.dispatchEvent(new Event('change', { bubbles: true })); return true; })()");
+  await ask("what time is it?");
+  const timeReply = await waitReply("It's ", 15000);
+  await waitIdle();
+  note("an instant command answers fast", !!timeReply && /It's \d{1,2}:\d{2} (AM|PM)\./.test(timeReply), timeReply || "no time reply");
 
-  // 6. The update button reads /update.json and names the newer build.
-  await js("document.querySelector('#updateBtn').click()");
-  const upd = await until("(() => { const t = (document.querySelector('#updateOut') || {}).textContent || ''; return /9\\.9\\.9|newest version/.test(t) ? t : ''; })()", 15000);
-  note("Check for updates names the new version", !!upd && upd.includes("9.9.9"), upd || "no answer from the update check");
-  note("the update answer keeps the version it has", !!upd && upd.includes("0.9.0"), upd);
-  const link = await js("(() => { const a = document.querySelector('#updateOut a'); return a ? a.href : ''; })()");
-  note("the update answer has the download link", link.includes("example.com/download"), link);
+  await ask("change theme to sakura");
+  const themeReply = await waitReply("Switched to the Sakura theme.", 15000);
+  await waitIdle();
+  note("chat theme command applies instantly", !!themeReply && (await js("document.documentElement.dataset.theme")) === "sakura", await js("document.documentElement.dataset.theme"));
 
-  // 7. A wrong password never opens Advanced.
-  await js("(() => { const c = document.querySelector('#closeSettings'); if (c) c.click(); return true; })()");
-  const shut = await until("!document.querySelector('#drawer').classList.contains('open')", 8000);
-  note("Settings closes", !!shut);
-  // 8. The Crunchyroll count uses made-up shows: six at a time, and a slow or
-  // broken request cannot stop the rest.
-  const counted = await js("(async () => { const sleep = (ms) => new Promise((r) => setTimeout(r, ms)); const get = async (p) => { if (p.includes('FAIL')) throw new Error('no answer'); await sleep(120); if (p.includes('playheads')) return { data: [{ content_id: 'a1', fully_watched: true }] }; if (p.includes('/seasons/')) return { data: [{ id: 'a1', sequence_number: 1, episode_air_date: '2020-01-01' }, { id: 'a2', sequence_number: 2, episode_air_date: '2020-01-01' }, { id: 'a3', sequence_number: 3, episode_air_date: '2099-01-01' }] }; return null; }; const shows = Array.from({ length: 12 }, (_, i) => ({ title: 'Show ' + i, season: 'S' + i, from: 1, count: 1 })); shows.push({ title: 'No season', from: 1, count: 7 }, { title: 'Bad answer', season: 'FAIL', from: 1, count: 2 }); const t0 = performance.now(); await window.__cr.count(shows, 'acct', get); return { first: shows[0].count, last: shows[11].count, blank: shows[12].count, bad: shows[13].count, ms: Math.round(performance.now() - t0) }; })()");
-  note("the Crunchyroll count finds the unwatched episodes", !!counted && counted.first === 1 && counted.last === 1, JSON.stringify(counted));
-  note("a show with no season keeps its count", !!counted && counted.blank === 7, JSON.stringify(counted));
-  note("a broken request keeps the count", !!counted && counted.bad === 2, JSON.stringify(counted));
-  note("the Crunchyroll count runs six at a time", !!counted && counted.ms < 1500, JSON.stringify(counted));
+  await ask("remember that I love Jazz");
+  await waitReply("I'll remember that", 15000);
+  await waitIdle();
+  await click('.nav-btn[data-view="memory"]');
+  const memOn = await until(`document.querySelector("#view-memory")?.classList.contains("on")`, 5000);
+  note("Memory view opens", !!memOn);
+  const memText = await js(`(document.querySelector("#memList") || {}).textContent || ""`);
+  note("memory keeps the original wording and case", memText.includes("I love Jazz"), memText);
+  await click('.nav-btn[data-view="chat"]');
+  await until(`document.querySelector("#view-chat")?.classList.contains("on")`, 5000);
 
-  // 9. Full screen keeps the top bar: no tuck-away, so Settings and New chat stay put.
-  await js("document.body.classList.add('fs')");
-  const bar = await js("(() => { const b = document.getElementById('bar'); const r = b.getBoundingClientRect(); const s = getComputedStyle(b); return { top: Math.round(r.top), h: Math.round(r.height), pos: s.position, tf: s.transform, btn: !!document.getElementById('fsBtn') }; })()");
-  note("full screen keeps the top bar", !!bar && bar.top >= 0 && bar.h >= 40 && bar.pos !== "fixed" && bar.tf === "none", JSON.stringify(bar));
-  note("full screen has its button", !!bar && bar.btn, JSON.stringify(bar));
-  await js("document.body.classList.remove('fs')");
-  const spot = await js("(() => { const r = document.getElementById('fsBtn').getBoundingClientRect(); return { x: Math.round(r.left + r.width / 2), y: Math.round(r.top + r.height / 2) }; })()");
-  await send("Input.dispatchMouseEvent", { type: "mousePressed", x: spot.x, y: spot.y, button: "left", clickCount: 1 });
-  await send("Input.dispatchMouseEvent", { type: "mouseReleased", x: spot.x, y: spot.y, button: "left", clickCount: 1 });
-  const entered = await until("!!document.fullscreenElement", 5000);
-  note("the full-screen button enters full screen", !!entered);
-  const barFs = await until("(() => { const b = document.getElementById('bar').getBoundingClientRect(); return b.top >= 0 && b.height >= 40 ? 'ok' : ''; })()", 3000);
-  note("the top bar stays visible in the real full screen", !!barFs);
-  await js("document.fullscreenElement && document.exitFullscreen().catch(() => {})");
-  const leftFs = await until("!document.fullscreenElement", 5000);
-  note("full screen turns off again", !!leftFs);
+  await ask("shut down computer");
+  const card = await until(`(() => { const c = document.querySelector(".confirm-card"); return c ? { preview: (c.querySelector(".confirm-preview") || {}).textContent || "", hasCancel: !!c.querySelector('[data-confirm="no"]') } : null; })()`, 10000);
+  note("a risky command asks first", !!card && card.preview.includes("Shut down this computer") && card.hasCancel, JSON.stringify(card));
+  await click('.confirm-card [data-confirm="no"]');
+  const cancelled = await until(`${countReplies("Okay, I won't.")} >= 1`, 10000);
+  await waitIdle();
+  note("Cancel dismisses the pending action", !!cancelled && (await js(`document.querySelectorAll(".confirm-card").length`)) === 0, cancelled || "no cancel reply");
 
-  // 10. "saying hello" is the text of the mail, not a subject.
-  await js(ask("send an email to example@gmail.com, saying hello"));
-  const draft = await until(reply("Send this email?"), 15000);
-  note("an email draft appears", !!draft, draft || "no draft");
-  note("the draft address has no comma", !!draft && draft.includes("To: example@gmail.com\n"), draft);
-  note("the draft has no subject", !!draft && draft.includes("Subject: (none)"), draft);
-  note("the draft has the words as the body", !!draft && /\n\nhello\n\nReply yes/.test(draft), draft);
+  await ask("restart computer");
+  const card2 = await until(`!!document.querySelector(".confirm-card")`, 10000);
+  note("second risky command raises a card", !!card2);
+  await ask("no");
+  const cancelled2 = await until(`${countReplies("Okay, I won't.")} >= 2`, 15000);
+  await waitIdle();
+  note("typing no cancels a pending action", !!cancelled2 && (await js(`document.querySelectorAll(".confirm-card").length`)) === 0, cancelled2 || "no typed cancel reply");
 
-  // 11. The model's duplicate subject is dropped too.
-  await js(ask("send an email now to example@gmail.com saying hello"));
-  const draft2 = await until("(() => { const d = [...document.querySelectorAll('#log .bot .bubble')].filter((x) => x.textContent.includes('Send this email?')); return d.length >= 2 ? d[d.length - 1].textContent : ''; })()", 20000);
-  note("the model's email draft appears", !!draft2, draft2 || "no second draft");
-  note("the model's duplicate subject is dropped", !!draft2 && draft2.includes("Subject: (none)"), draft2);
-  await js(ask("no"));
-  const cancelled = await until(reply("I did not send the email"), 15000);
-  note("no cancels the email", !!cancelled, cancelled || "no cancel message");
+  await ask("Could you jot this down for me: buy bread");
+  const toolReply = await waitReply("Noted it for you.", 25000);
+  await waitIdle();
+  note("a model tool round finishes with a reply", !!toolReply, toolReply || "no tool reply");
+  const chips = await js(textOfAll("#log .msg.assistant .action-chip"));
+  note("the tool action chip is shown", chips.some((c) => c.includes("Note saved")), JSON.stringify(chips));
+  await click('.nav-btn[data-view="notes"]');
+  await until(`document.querySelector("#view-notes")?.classList.contains("on")`, 5000);
+  const notesText = await js(`(document.querySelector("#noteList") || {}).textContent || ""`);
+  note("the tool note appears in Notes", notesText.includes("Tool note from fake model"), notesText);
+  await click('.nav-btn[data-view="chat"]');
+  await until(`document.querySelector("#view-chat")?.classList.contains("on")`, 5000);
 
-  // 12. New chat works while Raphael is thinking, and the chat is usable after it.
-  await js(ask("slow hello"));
-  const thinking = await until("!!document.querySelector('#log .bubble.typing')", 5000);
-  note("the app shows that it is thinking", !!thinking);
-  await js("window.__beforeReload = 1; document.querySelector('#clearBtn').click(); true");
-  const reloaded = await until("(() => !window.__beforeReload && !!document.querySelector('#input'))()", 20000);
-  note("New chat reloads while thinking", !!reloaded);
-  const left = await js("document.querySelectorAll('#log .msg').length");
-  note("the new chat is empty", left === 0, left);
-  const noPrompt = await js("(() => { const r = document.querySelector('#recover'); return !r || r.hidden; })()");
-  note("a new chat starts without the recovery prompt", noPrompt === true);
-  await js(ask("what can you do"));
-  const helped2 = await until(reply("Here are a few things I can do"), 15000);
-  note("the chat works after the new chat", !!helped2, helped2 || "no help text");
+  await ask("break the engine");
+  const errText = await waitReply("hiccup", 20000);
+  await waitIdle();
+  note("a model failure is shown as a friendly error", !!errText, errText || "no error text");
+  note("the error bubble is marked as an error", (await js(`document.querySelectorAll("#log .msg.assistant.msg-error").length`)) >= 1);
 
-  // 13. After a reload Raphael asks whether to recover the last chat.
-  await js("window.__beforeReload2 = 1; location.reload(); true");
-  const back = await until("(() => !window.__beforeReload2 && !!document.querySelector('#input'))()", 20000);
-  note("the page reloads", !!back);
-  const asked = await until("(() => { const r = document.querySelector('#recover'); return !!(r && !r.hidden && document.querySelector('#recoverYes') && document.querySelector('#recoverNo')); })()", 8000);
-  note("a reload asks whether to recover the last chat", !!asked);
-  const beforeChoice = await js("({ msgs: document.querySelectorAll('#log .msg').length, text: (document.querySelector('#recover') || {}).textContent || '', count: (document.querySelector('#recoverCount') || {}).textContent || '' })");
-  note("the question waits before showing the chat", beforeChoice.msgs === 0 && /recover your last conversation/i.test(beforeChoice.text) && /saved from your last session/.test(beforeChoice.count), JSON.stringify(beforeChoice).slice(0, 200));
-  const focusYes = await until("document.activeElement && document.activeElement.id === 'recoverYes'", 3000);
-  note("the recovery prompt starts with Recover focused", !!focusYes, await js("(document.activeElement || {}).id || (document.activeElement || {}).tagName"));
-  const tabKey = async () => { await send("Input.dispatchKeyEvent", { type: "keyDown", key: "Tab", code: "Tab", windowsVirtualKeyCode: 9 }); await send("Input.dispatchKeyEvent", { type: "keyUp", key: "Tab", code: "Tab", windowsVirtualKeyCode: 9 }); };
-  await tabKey();
-  const focusNo = await js("(document.activeElement || {}).id");
-  note("Tab moves between the recovery choices", focusNo === "recoverNo", focusNo);
-  await tabKey();
-  const focusBack = await js("(document.activeElement || {}).id");
-  note("Tab stays inside the recovery prompt", focusBack === "recoverYes", focusBack);
-  await send("Input.dispatchKeyEvent", { type: "keyDown", key: ",", code: "Comma", modifiers: 2, windowsVirtualKeyCode: 188 });
-  await send("Input.dispatchKeyEvent", { type: "keyUp", key: ",", code: "Comma", modifiers: 2, windowsVirtualKeyCode: 188 });
-  await sleep(350);
-  const noDrawer = await js("!document.querySelector('#drawer').classList.contains('open')");
-  note("Ctrl+, does not open Settings behind the prompt", noDrawer === true);
-  await js("document.querySelector('#recoverYes').click(); true");
-  const kept = await until("(() => { const r = document.querySelector('#recover'); if (!r || !r.hidden) return false; const b = [...document.querySelectorAll('#log .bot .bubble')].map((x) => x.textContent); return b.some((t) => t.includes('Here are a few things I can do')); })()", 10000);
-  note("Recover brings the last chat back", !!kept);
-  const histLen = await js("chatHist.length");
-  note("the recovered chat is remembered", typeof histLen === 'number' && histLen >= 2, histLen);
-  await js("window.__beforeReload2b = 1; location.reload(); true");
-  const back2 = await until("(() => !window.__beforeReload2b && !!document.querySelector('#input'))()", 20000);
-  const askedAgain = await until("(() => { const r = document.querySelector('#recover'); return !!(r && !r.hidden); })()", 8000);
-  note("the question comes back on the next start", !!back2 && !!askedAgain);
-  await js("document.querySelector('#recoverNo').click(); true");
-  const fresh = await until("(() => { const r = document.querySelector('#recover'); return !!(r && r.hidden && document.querySelectorAll('#log .msg').length === 0 && document.querySelector('#empty')); })()", 5000);
-  const cleared = await js("!localStorage.getItem('rph_chat')");
-  note("Start fresh clears the saved chat", !!fresh && cleared, JSON.stringify({ fresh: !!fresh, cleared }));
+  await ask("compose a test email for my friend");
+  const mailCard = await until(`(() => { const c = document.querySelector(".confirm-card"); return c ? (c.querySelector(".confirm-preview") || {}).textContent || "" : ""; })()`, 20000);
+  note("an email draft asks for confirmation", !!mailCard && mailCard.includes("friend@example.com") && mailCard.includes("Hello"), mailCard || "no email card");
+  await click('.confirm-card [data-confirm="no"]');
+  const mailCancelled = await until(`${countReplies("Okay, I won't.")} >= 3`, 10000);
+  await waitIdle();
+  note("cancelling the email draft works", !!mailCancelled);
 
-  // 14. The new tabs and their own home pages.
-  const tabs = await js("[...document.querySelectorAll('#nav button')].map((b) => b.textContent.trim())");
-  note("the app has eight tabs", Array.isArray(tabs) && tabs.length === 8 && tabs.includes("Today") && tabs.includes("Focus") && tabs.includes("Habits") && tabs.includes("Journal"), (tabs || []).join(", "));
-  const heroes = await js("(() => { const out = {}; for (const n of ['today','focus','habits','journal','schedule','notes','memory']) { const v = document.getElementById('v-' + n); out[n] = !!(v && v.querySelector('.hero')); } return out; })()");
-  note("every tab has its own home page", !!heroes && Object.values(heroes).every(Boolean), JSON.stringify(heroes));
-  await js("document.querySelector('#nav button[data-view=\"today\"]').click()");
-  const todayShown = await until("!document.getElementById('v-today').hidden && /Good (morning|afternoon|evening)/.test((document.querySelector('#v-today h1') || {}).textContent || '')", 4000);
-  note("the Today tab opens with its own greeting", !!todayShown);
-  const todayIcons = await js("(() => { const els = [...document.querySelectorAll('#v-today .ic')]; const png = 'data:image/png;base64,iVBORw0KGgo'; const bad = els.filter((el) => { const cs = getComputedStyle(el); return !((cs.maskImage || cs.webkitMaskImage || '').includes(png) || (cs.backgroundImage || '').includes(png)); }).length; return { n: els.length, bad }; })()");
-  note("the Today tab uses PNG icons", !!todayIcons && todayIcons.n >= 6 && todayIcons.bad === 0, JSON.stringify(todayIcons));
+  await click("#settingsBtn");
+  const opened = await until(`!document.querySelector("#settings").hidden`, 8000);
+  note("Settings opens", !!opened);
+  note("Settings shows version 2.0.0", ((await js(`(document.querySelector("#versionPill") || {}).textContent || ""`)) || "").includes("2.0.0"));
+  note("Settings has six sections", (await js(`document.querySelectorAll("#settingsTabs .stab").length`)) === 6);
 
-  // 15. Habits, journal, notes, memory and schedule work and filter.
-  await js("window.raphael.addData('habits', { name: 'Drink water', emoji: '💧' })");
-  await js("document.querySelector('#nav button[data-view=\"habits\"]').click()");
-  const habitShown = await until("(() => { const c = document.querySelector('#habitList .habit-card'); return c && c.textContent.includes('Drink water'); })()", 5000);
-  note("a habit shows on the Habits tab", !!habitShown);
-  const habitIcon = await js("(() => { const el = document.querySelector('#habitList .habit-card .habit-icon .ic'); if (!el) return null; const cs = getComputedStyle(el); return { cls: el.className, png: (cs.backgroundImage || cs.maskImage || '').includes('data:image/png;base64,iVBORw0KGgo') }; })()");
-  note("a habit emoji becomes a custom PNG icon", !!habitIcon && habitIcon.cls.includes('ic-h-water') && habitIcon.png, JSON.stringify(habitIcon));
-  await js("document.querySelector('#habitList .habit-check').click()");
-  const habitDone = await until("(() => { const c = document.querySelector('#habitList .habit-card'); const t = c && c.querySelector('.habit-card, .habit-check') && c.querySelector('.habit-check .ic.ic-check'); const day = c && c.querySelector('.hday.today .ic.ic-check'); return !!(c && c.classList.contains('done') && t && day); })()", 5000);
-  note("a habit can be checked off", !!habitDone, await js("(() => { const c = document.querySelector('#habitList .habit-card'); return c ? c.outerHTML.slice(0, 240) : ''; })()"));
-  await js("document.querySelector('#nav button[data-view=\"journal\"]').click()");
-  await js("(() => { document.querySelector('#journalText').value = 'A calm test day.'; document.querySelector('#journalMoods button[data-mood=\"great\"]').click(); document.querySelector('#journalSave').click(); return true; })()");
-  const journalShown = await until("(() => { const e = document.querySelector('#journalList .journal-entry'); return e && e.textContent.includes('A calm test day.') && e.textContent.includes('Great'); })()", 5000);
-  note("a journal entry is saved with its mood", !!journalShown);
-  const moodIcon = await js("(() => { const el = document.querySelector('#journalList .je-mood .ic'); if (!el) return null; const cs = getComputedStyle(el); return { cls: el.className, png: (cs.backgroundImage || cs.maskImage || '').includes('data:image/png;base64,iVBORw0KGgo') }; })()");
-  note("a journal mood shows its custom PNG face", !!moodIcon && moodIcon.cls.includes('ic-m-great') && moodIcon.png, JSON.stringify(moodIcon));
-  await js("window.raphael.addData('notes', { text: 'Buy oat milk' }); window.raphael.addData('memory', { text: 'My sister lives in Lisbon' }); true");
-  await js("document.querySelector('#nav button[data-view=\"notes\"]').click()");
-  const noteShown = await until("!!document.querySelector('#noteList .note-card')", 5000);
-  note("notes have their own card look", !!noteShown);
-  await js("(() => { const f = document.querySelector('#noteFilter'); f.value = 'oat'; f.dispatchEvent(new Event('input', { bubbles: true })); return true; })()");
-  const noteFiltered = await until("document.querySelectorAll('#noteList .note-card').length === 1 && document.querySelector('#noteList').textContent.includes('Buy oat milk')", 4000);
-  note("notes filter as you type", !!noteFiltered);
-  await js("(() => { const f = document.querySelector('#noteFilter'); f.value = ''; f.dispatchEvent(new Event('input', { bubbles: true })); return true; })()");
-  await js("document.querySelector('#nav button[data-view=\"memory\"]').click()");
-  const memShown = await until("document.querySelector('#memList .mem-card') && document.querySelector('#memList').textContent.includes('Lisbon')", 4000);
-  note("memory has its own card look", !!memShown);
+  await click('.stab[data-stab="look"]');
+  const lookOn = await until(`document.querySelector('.stab-panel[data-panel="look"]')?.classList.contains("on")`, 5000);
+  note("Look tab opens", !!lookOn);
+  note("all nine themes are shown", (await js(`document.querySelectorAll("#themeGrid .theme-card").length`)) === 9);
+  await click('.theme-card[data-theme="ocean"]');
+  note("theme card switches the theme", (await js("document.documentElement.dataset.theme")) === "ocean");
+  await sleep(800);
 
-  // 16. Focus timer starts and pauses.
-  await js("document.querySelector('#nav button[data-view=\"focus\"]').click()");
-  await js("document.querySelector('#focusToggle').click()");
-  const focusOn = await until("(() => { const b = document.querySelector('#focusToggle'); return b && b.textContent === 'Pause' && document.querySelector('#focusLabel').textContent.includes('Focus'); })()", 5000);
-  note("the focus timer starts", !!focusOn);
-  await js("document.querySelector('#focusToggle').click()");
-  const focusOff = await until("document.querySelector('#focusToggle').textContent === 'Resume'", 4000);
-  note("the focus timer pauses", !!focusOff);
-  await js("document.querySelector('#focusReset').click()");
-  const badFocus = await js("(() => { const r = window.__raphFocusStart(300); return { ok: r && r.ok, btn: document.querySelector('#focusToggle').textContent }; })()");
-  note("an impossible focus length is refused", badFocus && badFocus.ok === false && badFocus.btn === "Start focus", JSON.stringify(badFocus));
+  await click('.stab[data-stab="apps"]');
+  await until(`document.querySelector('.stab-panel[data-panel="apps"]')?.classList.contains("on")`, 5000);
+  const gmail = await js(`(() => ({ state: (document.querySelector("#gmailState") || {}).textContent || "", email: (document.querySelector("#gmailEmail") || {}).value || "" }))()`);
+  note("Apps tab shows Gmail connected without the password", gmail.state.includes("Connected") && gmail.email === "tester@gmail.com", JSON.stringify(gmail));
 
-  // 17. The command palette opens from the keyboard and finds things.
-  await send("Input.dispatchKeyEvent", { type: "keyDown", key: "k", code: "KeyK", modifiers: 2, windowsVirtualKeyCode: 75 });
-  await send("Input.dispatchKeyEvent", { type: "keyUp", key: "k", code: "KeyK", modifiers: 2, windowsVirtualKeyCode: 75 });
-  const palOpen = await until("!document.querySelector('#palette').hidden", 4000);
-  note("Ctrl K opens the command palette", !!palOpen);
-  await js("(() => { const i = document.querySelector('#paletteInput'); i.value = 'journal'; i.dispatchEvent(new Event('input', { bubbles: true })); return true; })()");
-  const palHit = await until("document.querySelector('#paletteList').textContent.includes('Open Journal')", 3000);
-  note("the palette finds tabs and notes", !!palHit);
-  const palIcons = await js("(() => { const els = [...document.querySelectorAll('#paletteList .pi-icon .ic')]; const png = 'data:image/png;base64,iVBORw0KGgo'; const good = els.filter((el) => { const cs = getComputedStyle(el); return (cs.maskImage || cs.webkitMaskImage || '').includes(png) || (cs.backgroundImage || '').includes(png); }).length; return { n: els.length, good }; })()");
-  note("the palette results use PNG icons", !!palIcons && palIcons.n >= 1 && palIcons.good === palIcons.n, JSON.stringify(palIcons));
-  await send("Input.dispatchKeyEvent", { type: "keyDown", key: "Escape", code: "Escape", windowsVirtualKeyCode: 27 });
-  await send("Input.dispatchKeyEvent", { type: "keyUp", key: "Escape", code: "Escape", windowsVirtualKeyCode: 27 });
-  const palClosed = await until("document.querySelector('#palette').hidden", 3000);
-  note("Escape closes the palette", !!palClosed);
+  await click('.stab[data-stab="advanced"]');
+  await until(`document.querySelector('.stab-panel[data-panel="advanced"]')?.classList.contains("on")`, 5000);
+  note("Advanced tab shows local mode and the Modelfile command", (await js(`(document.querySelector("#setBrainMode") || {}).value`)) === "local" && ((await js(`(document.querySelector("#modelfileCmd") || {}).textContent || ""`)) || "").includes("ollama create raphllm:2.0"));
+  const advText = await js(`(document.querySelector('.stab-panel[data-panel="advanced"]') || {}).textContent || ""`);
+  note("Advanced explains raphLLM, fallbacks, local base and privacy",
+    /hosted upstream/i.test(advText) && /default gateway uses a primary plus two fallbacks/i.test(advText)
+    && /qwen3\.5:4b/.test(advText)
+    && /not trained weights/i.test(advText) && /weight-trained raphLLM is the goal one day/i.test(advText)
+    && /online mode sends chat text and relevant context to the hosted raphLLM engine/i.test(advText),
+    advText.slice(0, 240));
+  await click("#brainTestBtn");
+  const tested = await until(`((document.querySelector("#brainTestOut") || {}).textContent || "").includes("Connected")`, 12000);
+  note("Test connection reports raphLLM ready", !!tested, await js(`(document.querySelector("#brainTestOut") || {}).textContent || ""`));
 
-  // 18. Unclear speech gets a gentle question, and Rafael still means Raphael.
-  const vfix = await js("window.__voice.fix('close rafael')");
-  note("Rafael is read as Raphael", vfix === "close Raphael", vfix);
-  const vraf = await js("window.__voice.heard('close rafael', { confidence: 0.95, simulate: true })");
-  note("close rafael is understood as closing Raphael", !!vraf && vraf.actions && vraf.actions[0] && vraf.actions[0].tool === "quit_self", JSON.stringify(vraf));
-  const vtab = await js("window.__voice.heard('open the focus timer', { confidence: 0.95, simulate: true })");
-  note("open the focus timer opens the Focus tab", !!vtab && vtab.actions && vtab.actions[0] && vtab.actions[0].tool === "open_tab" && vtab.actions[0].args && vtab.actions[0].args.tab === "focus", JSON.stringify(vtab));
-  const vcl = await js("(() => { window.__voice.reset(); const r = window.__voice.heard('start a focus session', { confidence: 0.4 }); const p = window.__voice.pending(); return { r: !!r, kind: p && p.kind, label: p && p.options && p.options[0] && p.options[0].label, asked: [...document.querySelectorAll('#log .bot .bubble')].map((b) => b.textContent).some((t) => t.includes('Did you mean')) }; })()");
-  note("unclear speech asks what was meant", vcl && vcl.kind === "choice" && /Start a focus session/.test(vcl.label || "") && vcl.asked, JSON.stringify(vcl));
-  const vy = await js("(() => { const r = window.__voice.heard('yes', { confidence: 0.9, simulate: true }); return { left: window.__voice.pending(), r: r && r.fixed || '' }; })()");
-  note("saying yes confirms the guess", vy && vy.left === null && /focus/.test(vy.r), JSON.stringify(vy));
-  const vrep = await js("(() => { window.__voice.reset(); window.__voice.heard('flurb wumbo', { confidence: 0.25 }); const p = window.__voice.pending(); return { kind: p && p.kind, asked: [...document.querySelectorAll('#log .bot .bubble')].map((b) => b.textContent).some((t) => t.includes(\"didn't quite catch\")) }; })()");
-  note("muffled speech asks to repeat", vrep && vrep.kind === "repeat" && vrep.asked, JSON.stringify(vrep));
-  const vdry = await js("(() => { window.__voice.reset(); const n = document.querySelectorAll('#log .bot .bubble').length; const r = window.__voice.heard('flurb wumbo', { confidence: 0.25, simulate: true }); return { pending: window.__voice.pending(), grew: document.querySelectorAll('#log .bot .bubble').length - n, sim: !!(r && r.simulated) }; })()");
-  note("a dry run stays quiet", vdry && vdry.pending === null && vdry.grew === 0 && vdry.sim, JSON.stringify(vdry));
-  await js("window.__voice.reset()");
+  await click('.stab[data-stab="data"]');
+  await until(`document.querySelector('.stab-panel[data-panel="data"]')?.classList.contains("on")`, 5000);
+  const dataText = await js(`(document.querySelector('.stab-panel[data-panel="data"]') || {}).textContent || ""`);
+  note("Data panel explains local storage and online chat sharing",
+    /live on this computer/i.test(dataText) && /online mode sends chat text and relevant context to the hosted raphLLM engine/i.test(dataText)
+    && /local mode keeps chat in ollama/i.test(dataText), dataText.slice(0, 240));
 
-  // 19. Reminders, snooze, export, chimes and the developer lab.
-  const rem = await js("(async () => { window.__raphLastReminder = { title: 'Stretch' }; const r = await window.__raphSnooze(5); const d = await window.raphael.getData(); const r2 = await window.__raphSnooze(5); return { ok: r && r.ok, snoozed: (d.schedule || []).some((e) => String(e.title).startsWith('Snoozed: Stretch')), again: r2 && r2.ok }; })()");
-  note("a reminder can be snoozed once per reminder", rem && rem.ok && rem.snoozed && rem.again === false, JSON.stringify(rem));
-  const exp = await js("(async () => { const r = await window.__raphExportMd({ noDownload: true }); return { ok: r.ok, name: r.name, md: r.markdown || '' }; })()");
-  note("everything exports as Markdown", exp && exp.ok && /\.md$/.test(exp.name) && exp.md.includes('## Notes') && exp.md.includes('Buy oat milk') && exp.md.includes('## Journal') && exp.md.includes('A calm test day.'), JSON.stringify({ ok: exp && exp.ok, name: exp && exp.name, len: exp && exp.md && exp.md.length }));
-  const chimeOk = await js("(() => { try { chime('focus', true); return true; } catch (e) { return String(e); } })()");
-  note("the gentle chime plays without error", chimeOk === true, chimeOk);
+  await click('.stab[data-stab="general"]');
+  await until(`document.querySelector('.stab-panel[data-panel="general"]')?.classList.contains("on")`, 5000);
+  const deviceText = await js(`(document.querySelector("#deviceInfo") || {}).textContent || ""`);
+  note("General settings shows raphLLM's real shape",
+    /not trained weights yet/i.test(deviceText) && /(qwen3\.5:4b|hosted upstream)/i.test(deviceText)
+    && /online chat goes to hosted raphLLM/i.test(deviceText), deviceText);
+  await click("#updateBtn");
+  const upd = await until(`(() => { const t = ((document.querySelector("#updateOut") || {}).textContent || ""); const a = document.querySelector("#updateOut a"); return t.includes("9.9.9") ? { text: t, href: a ? a.href : "", html: (document.querySelector("#updateOut") || {}).innerHTML || "" } : null; })()`, 15000);
+  note("Check for updates names the newer version", !!upd && upd.text.includes("Version 9.9.9 is ready."), upd && upd.text);
+  note("the update link points at the download", !!upd && upd.href.startsWith("https://example.com/"), upd && upd.href);
+  note("the update check does not claim the current build is newest", !!upd && !upd.text.includes("newest version"), upd && upd.text);
 
-  // 20. Settings: per-tab looks, daylight theme, data tab, then the developer lab.
-  await js("document.querySelector('#settingsBtn').click(); true");
-  await until("document.querySelector('#drawer').classList.contains('open')", 5000);
-  const tabsBar = await js("[...document.querySelectorAll('#tabs button')].map((b) => b.dataset.tab).filter(Boolean)");
-  note("Settings has tabs for every part of the app", ["general", "voice", "look", "apps", "data", "ai"].every((t) => tabsBar.includes(t)), (tabsBar || []).join(", "));
-  const tabIcons = await js("(() => { const out = {}; for (const b of document.querySelectorAll('#tabs button')) { const t = b.dataset.tab; if (!t) continue; const cs = getComputedStyle(b, '::before'); const m = cs.maskImage || cs.webkitMaskImage || ''; out[t] = { content: cs.content, png: m.includes('data:image/png;base64,iVBORw0KGgo') }; } return out; })()");
-  note("each settings tab has its own PNG icon", !!tabIcons && Object.keys(tabIcons).length === 6 && Object.values(tabIcons).every((x) => x.png && (x.content === '""' || x.content === 'none')), JSON.stringify(tabIcons).slice(0, 240));
-  await js("document.querySelector('#tabs button[data-tab=\"data\"]').click(); true");
-  const dataTab = await until("document.querySelector('#drawer').dataset.tab === 'data' && /Data/.test(document.querySelector('#tabIntro').textContent) && !!document.getElementById('exportMd') && document.querySelector('#tabIntro').className.includes('ti-data')", 4000);
-  note("the Data tab has its own look and tools", !!dataTab);
-  const stats = await js("(() => { const d = document.querySelector('#dataStats'); return d ? d.textContent : ''; })()");
-  note("the Data tab counts what is saved", /Notes/.test(stats) && /Habits/.test(stats) && /KB/.test(stats), stats);
-  await js("document.querySelector('#tabs button[data-tab=\"look\"]').click(); document.querySelector('#swatches button[data-theme=\"daylight\"]').click(); true");
-  const dayOk = await until("(() => { const v = getComputedStyle(document.documentElement).getPropertyValue('--a').trim().toLowerCase(); return document.documentElement.dataset.theme === 'daylight' && (v === '#8f4c1e' || v === 'rgb(143, 76, 30)') && document.querySelector('#drawer').dataset.tab === 'look' && document.querySelector('#tabIntro').className.includes('ti-look'); })()", 5000);
-  note("Daylight is a warm, calm theme", !!dayOk, await js("document.documentElement.dataset.theme + ' ' + getComputedStyle(document.documentElement).getPropertyValue('--a')"));
-  const introIcon = await js("(() => { const el = document.querySelector('#tabIntro .ti-icon .ic'); if (!el) return null; const cs = getComputedStyle(el); return { cls: el.className, png: (cs.maskImage || cs.webkitMaskImage || '').includes('data:image/png;base64,iVBORw0KGgo') }; })()");
-  note("a settings tab intro shows its PNG icon", !!introIcon && introIcon.cls.includes('ic-look') && introIcon.png, JSON.stringify(introIcon));
-  await js("document.querySelector('#swatches button[data-theme=\"midnight\"]').click(); true");
-  await js("(() => { const o = document.querySelector('.brand .mini-orb'); for (let i = 0; i < 7; i++) o.click(); return true; })()");
-  const lockOpen = await until("!document.querySelector('#devLock').hidden", 3000);
-  note("seven taps open the developer lock", !!lockOpen);
-  await js("(() => { const p = document.querySelector('#devPass'); p.value = 'raphdevtool'; document.querySelector('#devForm').requestSubmit(); return true; })()");
-  const devOpen = await until("document.body.classList.contains('dev') && document.querySelector('#drawer').dataset.tab === 'ai' && !document.querySelector('#devTab').hidden", 5000);
-  note("the password opens the Advanced tab", !!devOpen);
-  const intro = await js("(() => { const t = document.querySelector('#tabIntro'); return { hidden: t.hidden, text: t.textContent, cls: t.className }; })()");
-  note("each settings tab gets its own intro", intro && !intro.hidden && /Advanced/.test(intro.text) && intro.cls.includes('ti-dev'), JSON.stringify(intro));
-  const lab = await js("(() => ({ lab: !!document.getElementById('devLab'), voice: !!document.getElementById('devVoiceRun'), inspect: !!document.getElementById('devInspectBtn'), self: !!document.getElementById('devSelfTest'), wipe: !!document.getElementById('devWipe'), store: (document.querySelector('#devStorage') || {}).textContent || '' }))()");
-  note("the developer lab has test and reset tools", !!(lab && lab.lab && lab.voice && lab.inspect && lab.self && lab.wipe && /Saved keys/.test(lab.store)), JSON.stringify(lab).slice(0, 200));
-  await js("document.querySelector('#devSelfTest').click(); true");
-  const diag = await until("(() => { const r = window.__raphDiag; return r && r.length ? r : null; })()", 5000);
-  const failedDiag = (diag || []).filter((r) => !r.pass).map((r) => r.name);
-  note("the developer self-test passes", !!diag && diag.length >= 12 && failedDiag.length === 0, failedDiag.join(", ") || "no results");
-  await js("(() => { document.querySelector('#devVoiceText').value = 'close rafael'; document.querySelector('#devVoiceConf').value = '0.95'; document.querySelector('#devVoiceSim').checked = true; document.querySelector('#devVoiceRun').click(); return true; })()");
-  const voiceLog = await until("(() => { const l = document.querySelector('#devVoiceLog'); return l && l.textContent.includes('close Raphael') ? l.textContent : ''; })()", 4000);
-  note("the lab logs a test phrase in plain words", !!voiceLog, voiceLog || "no log");
-  await js("document.querySelector('#closeSettings').click(); true");
-  const shut2 = await until("!document.querySelector('#drawer').classList.contains('open')", 4000);
-  note("Settings closes again", !!shut2);
+  await click("#closeSettings");
+  const closed = await until(`document.querySelector("#settings").hidden`, 8000);
+  note("Settings closes", !!closed);
 
-  // 21. The theme is ready before the first paint, and a new chat keeps it.
-  await js("document.querySelector('#settingsBtn').click(); true");
-  await until("document.querySelector('#drawer').classList.contains('open')", 5000);
-  await js("document.querySelector('#tabs button[data-tab=\"look\"]').click(); document.querySelector('#swatches button[data-theme=\"daylight\"]').click(); true");
-  const themeSaved = await until("(() => { const t = localStorage.getItem('rph_theme') || ''; return t.includes('daylight'); })()", 4000);
-  note("the chosen theme is saved for the next start", !!themeSaved, await js("localStorage.getItem('rph_theme')"));
-  await js("window.__beforeReload3 = 1; location.reload(); true");
-  const bootBack = await until("(() => !window.__beforeReload3 && !!document.querySelector('#input'))()", 20000);
-  const bootTheme = await js("[window.__raphThemeAtBoot, document.documentElement.dataset.theme]");
-  note("a reload paints the saved theme from the first moment", !!bootBack && !!bootTheme && bootTheme[0] === 'daylight' && bootTheme[1] === 'daylight', JSON.stringify(bootTheme));
-  const bootPrompt = await js("(() => { const r = document.querySelector('#recover'); return !r || r.hidden; })()");
-  note("no recovery prompt when no chat is saved", bootPrompt === true);
-  await js("window.__beforeReload4 = 1; document.querySelector('#clearBtn').click(); true");
-  const newBack = await until("(() => !window.__beforeReload4 && !!document.querySelector('#input'))()", 20000);
-  const newTheme = await js("[window.__raphThemeAtBoot, document.documentElement.dataset.theme]");
-  note("a new chat does not flash the old default theme", !!newBack && !!newTheme && newTheme[0] === 'daylight' && newTheme[1] === 'daylight', JSON.stringify(newTheme));
-  await js("document.querySelector('#settingsBtn').click(); true");
-  await until("document.querySelector('#drawer').classList.contains('open')", 5000);
-  await js("document.querySelector('#tabs button[data-tab=\"look\"]').click(); document.querySelector('#swatches button[data-theme=\"midnight\"]').click(); true");
-  await until("document.documentElement.dataset.theme === 'midnight'", 4000);
-  await js("document.querySelector('#closeSettings').click(); true");
-  await until("!document.querySelector('#drawer').classList.contains('open')", 4000);
+  await click('.nav-btn[data-view="today"]');
+  await until(`document.querySelector("#view-today")?.classList.contains("on")`, 5000);
+  const today = await js(`(() => ({ greeting: (document.querySelector("#todayGreeting") || {}).textContent || "", weather: (document.querySelector("#weatherCard") || {}).textContent || "", stats: (document.querySelector("#coreStats") || {}).textContent || "" }))()`);
+  note("Today view opens with a greeting and weather home", today.greeting.length > 2 && today.weather.toLowerCase().includes("city"), JSON.stringify(today).slice(0, 200));
 
-  // 22. No emoji or symbol glyphs are left in the app text or labels.
-  const leftover = await js("(() => { const cp = String.fromCodePoint; const re = new RegExp('[' + cp(0x1F000) + '-' + cp(0x1FAFF) + cp(0x2600) + '-' + cp(0x27BF) + cp(0x2318) + cp(0x23F1) + cp(0x25A4) + cp(0x25A6) + cp(0x25C8) + cp(0x25C9) + cp(0x25CF) + cp(0x25EB) + cp(0x25F7) + cp(0x21B5) + cp(0x21E9) + cp(0x2191) + cp(0x2193) + cp(0xFF0B) + ']', 'gu'); const copy = document.body.cloneNode(true); copy.querySelectorAll('script,style,noscript').forEach((x) => x.remove()); let txt = (copy.textContent || '') + ' ' + (document.title || ''); for (const el of document.body.querySelectorAll('*')) { if (el.tagName === 'SCRIPT' || el.tagName === 'STYLE') continue; txt += ' ' + [el.getAttribute('title'), el.getAttribute('aria-label'), el.getAttribute('placeholder')].join(' '); for (const p of ['::before', '::after']) { const c = getComputedStyle(el, p).content; if (c && c !== 'none' && c !== 'normal') txt += ' ' + c; } } return [...new Set(txt.match(re) || [])]; })()");
-  note("no emoji are left in the app", Array.isArray(leftover) && leftover.length === 0, (leftover || []).join(' '));
+  await sleep(600);
+  await js("window.__preReload = true; true");
+  await send("Page.reload", {});
+  const rebooted = await until(`!window.__preReload && ${booted}`, 30000);
+  note("the HUD reloads cleanly", !!rebooted);
+  if (rebooted) {
+    note("theme choice persists after reload", (await js("document.documentElement.dataset.theme")) === "ocean", await js("document.documentElement.dataset.theme"));
+    const savedReply = await waitReply("Noted it for you.", 15000);
+    note("chat history comes back after reload", !!savedReply, savedReply || "chat missing");
+    await click('.nav-btn[data-view="memory"]');
+    await until(`document.querySelector("#view-memory")?.classList.contains("on")`, 5000);
+    const memAfter = await js(`(document.querySelector("#memList") || {}).textContent || ""`);
+    note("memory persists after reload", memAfter.includes("I love Jazz"), memAfter);
+  }
 
+  await sleep(250);
+  note("no page errors or CSP violations", pageErrors.length === 0, pageErrors.slice(0, 4).join(" | "));
 } catch (e) {
   note("the page stayed usable", false, e.message);
 } finally {

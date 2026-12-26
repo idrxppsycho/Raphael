@@ -1,20 +1,19 @@
-# Fly.io config. Run this from the repo root:
+# Fly.io config for the raphLLM gateway.
 #   fly launch --no-deploy --copy-config --name raphael-host
-#   fly secrets set UPSTREAM_KEY=... UPSTREAM_URL=... UPSTREAM_MODEL=...
+#   fly secrets set UPSTREAM_KEY=...
 #   fly deploy
+# Optional: UPSTREAM_MODEL (default z-ai/glm-5.3:free), UPSTREAM_FALLBACKS
+# (default google/gemma-4-31b-it:free,prime-intellect/intellect-4:free) and UPSTREAM_URL.
+# raphLLM 2.0 uses a hosted primary with two fallbacks, all under one identity.
 app = "raphael-host"
 primary_region = "ams"
 
-# The model settings are not listed here. Two owners of the same value drift
-# apart, so set them once with `fly secrets set` (see README) or let the code
-# defaults in host/app.py apply.
 [env]
   PORT = "8080"
 
 [http_service]
   internal_port = 8080
   force_https = true
-  # Keep one machine warm so the first message is not slow.
   auto_stop_machines = false
   auto_start_machines = true
   min_machines_running = 1
