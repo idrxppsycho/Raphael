@@ -114,7 +114,7 @@ def _explain(code, raw):
     if code == 404:
         return "The model service does not know that model. Check UPSTREAM_MODEL or UPSTREAM_FALLBACKS."
     if code == 429:
-        return "The model service is busy or over its limit. Try again in a moment."
+        return "Every hosted model is busy, rate-limited, or out of free daily quota. Try again later, or switch to Local mode in Settings \u2192 Advanced."
     if code >= 500:
         return "The model service had a problem. Try again in a moment."
     return "The model service refused the request" + (": " + detail if detail else ".")
