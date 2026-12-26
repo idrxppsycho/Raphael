@@ -1,5 +1,6 @@
 # Render blueprint for the raphLLM gateway. Plain Python, no install step.
 # raphLLM 2.0 uses a hosted primary with two fallbacks, all under one identity.
+# Hosting steps and notes: README.md -> "Host the raphLLM gateway".
 # Set UPSTREAM_KEY (sync: false) in Render; optionally override UPSTREAM_MODEL,
 # UPSTREAM_FALLBACKS (comma-separated, set empty for none) or UPSTREAM_URL.
 services:
