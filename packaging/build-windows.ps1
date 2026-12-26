@@ -50,8 +50,8 @@ if (-not (Test-Path $VenvPy)) {
     & $PyExe @PyPrefix -m venv $Venv
     if ($LASTEXITCODE -ne 0) { throw "Could not create the build venv." }
 }
-Write-Host "Installing PyInstaller and pywebview..."
-& $VenvPy -m pip install --quiet --upgrade pip pyinstaller pywebview
+Write-Host "Installing PyInstaller, pywebview and certifi..."
+& $VenvPy -m pip install --quiet --upgrade pip pyinstaller pywebview certifi
 if ($LASTEXITCODE -ne 0) { throw "Could not install PyInstaller and pywebview." }
 
 $exe = Join-Path $OutPath "Raphael.exe"
@@ -74,6 +74,7 @@ $PyArgs = @(
     "--collect-all", "pythonnet",
     "--hidden-import", "webview.platforms.winforms",
     "--hidden-import", "webview.platforms.edgechromium",
+    "--collect-data", "certifi",
     "--add-data", "$UiDir;raphael\ui"
 )
 $modelsDir = Join-Path $Root "models"

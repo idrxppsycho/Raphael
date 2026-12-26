@@ -66,8 +66,8 @@ if [ ! -x "$VENV/bin/python" ]; then
   echo "Making a private build folder (once)..."
   python3 -m venv "$VENV"
 fi
-echo "Installing PyInstaller and pywebview..."
-"$VENV/bin/python" -m pip install --quiet --upgrade pip pyinstaller pywebview
+echo "Installing PyInstaller, pywebview and certifi..."
+"$VENV/bin/python" -m pip install --quiet --upgrade pip pyinstaller pywebview certifi
 
 rm -rf build "$OUT/Raphael.app" "$OUT/Raphael.dmg"
 mkdir -p "$OUT" build
@@ -82,6 +82,7 @@ PY_ARGS=(
   --collect-submodules raphael
   --collect-all webview
   --hidden-import webview.platforms.cocoa
+  --collect-data certifi
   --add-data "$ROOT/raphael/ui:raphael/ui"
   --distpath "$OUT"
   --workpath build
