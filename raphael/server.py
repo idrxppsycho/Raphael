@@ -84,6 +84,42 @@ def _default_port():
 # ---- updates ----
 _UPDATE_HOSTS = ("github.com", "objects.githubusercontent.com", "raphael-host.onrender.com")
 UPDATE_MAX_BYTES = 300 * 1024 * 1024
+UPDATE_REPO = "idrxppsycho/Raphael"
+
+
+def _github_update_manifest():
+    """The newest GitHub release, as a second source. The hosted update file can
+    be old, or the server can be asleep; the release page is still right."""
+    url = "https://api.github.com/repos/%s/releases/latest" % UPDATE_REPO
+    req = urllib.request.Request(url, headers={"User-Agent": "Raphael/%s" % __version__,
+                                                "Accept": "application/vnd.github+json"})
+    try:
+        with urllib.request.urlopen(req, timeout=6) as res:
+            data = json.loads(res.read(500000).decode("utf-8", "replace"))
+    except Exception:
+        return None
+    if not isinstance(data, dict):
+        return None
+    version = str(data.get("tag_name") or "").strip().lstrip("vV")
+    if not version:
+        return None
+    assets = [a for a in (data.get("assets") or []) if isinstance(a, dict) and a.get("browser_download_url")]
+
+    def pick(pattern, fallback=""):
+        for asset in assets:
+            if re.search(pattern, str(asset.get("name") or ""), re.I):
+                return str(asset["browser_download_url"])
+        return fallback
+
+    latest_dl = "https://github.com/%s/releases/latest/download/" % UPDATE_REPO
+    return {
+        "version": version,
+        "notes": str(data.get("body") or "").strip(),
+        "page": str(data.get("html_url") or ("https://github.com/%s/releases/latest" % UPDATE_REPO)),
+        "mac": pick(r"\.dmg$", latest_dl + "Raphael.dmg"),
+        "win": pick(r"^raphael\.exe$") or pick(r"\.exe$") or (latest_dl + "Raphael.exe"),
+        "win_setup": pick(r"setup.*\.exe$"),
+    }
 
 
 def _update_host_ok(url, manifest_url=""):
@@ -419,15 +455,24 @@ class RaphaelApp:
                 "meta": {"version": __version__, "platform": platform_name(), "model": MODEL_NAME}}
 
     def _update_manifest(self):
-        req = urllib.request.Request(_update_url(), headers={"User-Agent": "Raphael/%s" % __version__, "Accept": "application/json"})
+        hosted = None
+        error = "Update check failed. Try again."
         try:
+            req = urllib.request.Request(_update_url(), headers={"User-Agent": "Raphael/%s" % __version__, "Accept": "application/json"})
             with urllib.request.urlopen(req, timeout=6) as res:
                 data = json.loads(res.read(300000).decode("utf-8", "replace"))
+            if isinstance(data, dict) and data.get("version"):
+                hosted = data
+            else:
+                error = "The update service sent back something unexpected."
         except Exception:
-            return None, "Update check failed. Try again."
-        if not isinstance(data, dict) or not data.get("version"):
-            return None, "The update service sent back something unexpected."
-        return data, ""
+            pass
+        latest = _github_update_manifest()
+        if latest and (hosted is None or _version_tuple(latest.get("version")) > _version_tuple(hosted.get("version"))):
+            return latest, ""
+        if hosted is None:
+            return None, error
+        return hosted, ""
 
     def _update_link(self, data):
         plat = platform_name()
