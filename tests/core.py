@@ -2,6 +2,7 @@
 """Fast, offline checks for the Raphael 2.0 local engine and API."""
 
 import http.client
+import io
 import json
 import os
 import stat
@@ -12,7 +13,7 @@ import time
 import urllib.error
 import urllib.parse
 import urllib.request
-from contextlib import contextmanager
+from contextlib import contextmanager, redirect_stdout
 from datetime import datetime
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
@@ -20,7 +21,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 
-from raphael import brain as brain_mod, bridge, instant, mail, server, web
+from raphael import brain as brain_mod, bridge, desktop, instant, mail, server, web
 from raphael.brain import Brain, BrainError
 from raphael.config import THEMES, clean_settings, default_state
 from raphael.store import Store
@@ -379,7 +380,7 @@ def test_tools_and_instant():
         tools = Tools(store)
         say = lambda msg: (instant.handle(msg, store, tools) or {}).get("say", "")
 
-        check("instant: greeting", "Hey" in say("hey raphael") or "Hi" in say("hey raphael") or "good" in say("hey raphael").lower())
+        check("instant: greeting", say("hey raphael") == "What do you need?")
         check("instant: name saved", "Jacob" in say("my name is jacob") and store.full()["settings"]["userName"] == "Jacob")
         check("instant: name recall", "Jacob" in say("what's my name?"))
         city_reply = say("my city is austin")
@@ -437,16 +438,16 @@ def test_tools_and_instant():
         check("instant: risky power needs confirmation", pending and pending.get("pending", {}).get("preview") == "Shut down this computer" and pending.get("actions") == [])
         with patch(bridge, "power", lambda action: (_ for _ in ()).throw(AssertionError("power ran without confirm"))):
             result = tools.confirm(pending["pending"]["id"], False)
-            check("tools: cancel pending is safe", result["ok"] and result["say"] == "Okay, I won't." and tools.latest_pending() is None)
+            check("tools: cancel pending is safe", result["ok"] and result["say"] == "Cancelled." and tools.latest_pending() is None)
         with patch(bridge, "close_app", lambda name: (_ for _ in ()).throw(AssertionError("close_app ran without confirm"))):
             close_pending = instant.handle("close Chrome", store, tools)
             check("instant: closing an app asks first", bool(close_pending) and (close_pending.get("pending") or {}).get("tool") == "close_app" and "Chrome" in close_pending["pending"]["preview"])
             close_cancel = tools.confirm(close_pending["pending"]["id"], False)
-            check("tools: cancel close_app is safe", close_cancel["ok"] and close_cancel["say"] == "Okay, I won't.")
+            check("tools: cancel close_app is safe", close_cancel["ok"] and close_cancel["say"] == "Cancelled.")
         quit_pending = instant.handle("quit raphael", store, tools)
         check("instant: quitting asks first", bool(quit_pending) and (quit_pending.get("pending") or {}).get("tool") == "quit_self")
         quit_cancel = tools.confirm(quit_pending["pending"]["id"], False)
-        check("tools: cancel quit is safe", quit_cancel["ok"] and quit_cancel["say"] == "Okay, I won't.")
+        check("tools: cancel quit is safe", quit_cancel["ok"] and quit_cancel["say"] == "Cancelled.")
         check("tools: close_app blocked without confirmation", tools.execute("close_app", {"app": "Chrome"})["ok"] is False)
         check("tools: quit_self blocked without confirmation", tools.execute("quit_self", {})["ok"] is False)
 
@@ -483,9 +484,12 @@ def test_api():
               all(x in index_low for x in ("not trained weights", "hosted upstream", "two fallbacks", "qwen3.5:4b", "hosted raphllm engine", "one day"))
               and "single model" not in index_low and "no fallbacks" not in index_low, "HUD copy missing honest claims")
         check("api: CSP is strict", "default-src 'self'" in headers.get("Content-Security-Policy", "") and "script-src 'self'" in headers.get("Content-Security-Policy", ""))
-        for path, ctype in (("/style.css", "text/css"), ("/app.js", "javascript"), ("/orb.js", "javascript")):
+        for path, ctype in (("/style.css", "text/css"), ("/app.js", "javascript"), ("/orb.js", "javascript"), ("/aura.js", "javascript")):
             st, hd, body = request(app, "GET", path, token=False)
             check("api: static " + path, st == 200 and ctype in hd.get("Content-Type", "") and len(body) > 100)
+        check("api: HUD uses Raphael's own aura canvas and classic HUD strips",
+              'id="aura"' in page and 'class="hud l"' in page and 'class="hud r"' in page and 'src="aura.js"' in page,
+              "classic scene missing from index")
         st, _, data = request(app, "GET", "/api/version", token=False)
         check("api: version metadata is available without a token", st == 200 and data.get("version") == "2.0.0" and data.get("model") == "raphLLM 2.0")
         st, _, _ = request(app, "GET", "/api/state", token=False)
@@ -651,7 +655,7 @@ def test_api():
             pending_item, failure = app.tools.make_pending("email_send", {"to": "friend@example.com", "subject": "Typed no", "body": "x"})
             check("api: pending created for typed reply", bool(pending_item) and failure is None)
             st, _, data = request(app, "POST", "/api/chat", {"messages": [{"role": "user", "content": "no"}], "view": "chat"})
-            check("api: typed no cancels pending", st == 200 and data["ok"] and "won't" in data["say"] and len(sent_mail) == 1 and tools_pending_count(app) == 0)
+            check("api: typed no cancels pending", st == 200 and data["ok"] and "Cancelled" in data["say"] and len(sent_mail) == 1 and tools_pending_count(app) == 0)
             pending_item, _ = app.tools.make_pending("email_send", {"to": "friend@example.com", "subject": "Typed yes", "body": "y"})
             st, _, data = request(app, "POST", "/api/chat", {"messages": [{"role": "user", "content": "yes"}], "view": "chat"})
             check("api: typed yes confirms and sends", st == 200 and data["ok"] and len(sent_mail) == 2 and sent_mail[-1]["subject"] == "Typed yes" and data["actions"] and data["actions"][0]["tool"] == "email_send")
@@ -659,11 +663,11 @@ def test_api():
             pending_power, _ = app.tools.make_pending("power", {"action": "shutdown"})
             with patch(bridge, "power", lambda action: (_ for _ in ()).throw(AssertionError("power ran"))):
                 st, _, data = request(app, "POST", "/api/confirm", {"id": pending_power["id"], "approve": False})
-                check("api: power cancel never touches system", st == 200 and data["ok"] and data["say"] == "Okay, I won't." and data.get("action") is None)
+                check("api: power cancel never touches system", st == 200 and data["ok"] and data["say"] == "Cancelled." and data.get("action") is None)
             pending_power, _ = app.tools.make_pending("power", {"action": "shutdown"})
             with patch(bridge, "power", lambda action: (_ for _ in ()).throw(AssertionError("power ran"))):
                 st, _, data = request(app, "POST", "/api/confirm", {"id": pending_power["id"], "approve": "false"})
-                check("api: string approve value never confirms", st == 200 and data["ok"] and data["say"] == "Okay, I won't." and data.get("action") is None, str(data))
+                check("api: string approve value never confirms", st == 200 and data["ok"] and data["say"] == "Cancelled." and data.get("action") is None, str(data))
             st, _, data = request(app, "POST", "/api/confirm", {"id": "missing", "approve": True})
             check("api: unknown confirmation expires", data["ok"] is False and data.get("error") == "expired")
 
@@ -745,6 +749,125 @@ def test_single_instance():
         work.cleanup()
 
 
+def test_desktop():
+    with patch(desktop, "_webview", lambda: None):
+        check("desktop: without a window toolkit Raphael falls back cleanly",
+              desktop.available() is False and desktop.open_window("http://127.0.0.1:1/") is False)
+    calls = {}
+
+    class FakeWebview:
+        settings = {}
+
+        @staticmethod
+        def create_window(*args, **kwargs):
+            calls["create"] = (args, kwargs)
+
+        @staticmethod
+        def start(**kwargs):
+            calls["start"] = kwargs
+
+    with patch(desktop, "_webview", lambda: FakeWebview):
+        ok = desktop.open_window("http://127.0.0.1:8765/", data_dir=None)
+        has_toolkit = desktop.available()
+    created = calls.get("create") or ((), {})
+    check("desktop: available() reports the window toolkit", has_toolkit is True)
+    check("desktop: opens Raphael's own window at the local HUD",
+          ok is True and created[0][0] == "Raphael" and created[0][1] == "http://127.0.0.1:8765/?native=1"
+          and created[1].get("width") == 1280 and created[1].get("height") == 860
+          and created[1].get("min_size") == (940, 640), calls)
+    check("desktop: window allows downloads, keeps selection and starts the loop",
+          FakeWebview.settings.get("ALLOW_DOWNLOADS") is True
+          and created[1].get("text_select") is True
+          and created[1].get("background_color") == "#03070d"
+          and "start" in calls, calls)
+    with patch(desktop, "_webview", lambda: FakeWebview):
+        desktop.open_window("http://127.0.0.1:8765/", data_dir=None, window_id="abc123")
+    created = calls.get("create") or ((), {})
+    check("desktop: the window carries its presence id for shared-server shutdown",
+          created[0][1] == "http://127.0.0.1:8765/?native=1&wid=abc123", created[0][1])
+
+
+def test_launcher_routes():
+    class FakeStore:
+        dir = "/tmp/raphael-route-test"
+
+    def run(argv, available=True, window_result=True, existing=False):
+        rec = {"windows": [], "browsers": 0, "waited": 0, "watched": 0, "stopped": 0, "bye": []}
+
+        class FakeApp:
+            def __init__(self, data_dir=None):
+                self.store = FakeStore()
+                self.url = "http://127.0.0.1:9999/"
+                self.existing = existing
+
+            def start(self, port=0, open_browser=False):
+                return self.url
+
+            def stop(self):
+                rec["stopped"] += 1
+
+            def wait(self):
+                rec["waited"] += 1
+
+            def _open_browser(self):
+                rec["browsers"] += 1
+
+            def window_bye(self, wid):
+                rec["bye"].append(wid)
+
+            def wait_for_windows(self):
+                rec["watched"] += 1
+
+        def open_window(url, data_dir=None, window_id=None):
+            rec["windows"].append((url, data_dir, window_id))
+            return window_result
+
+        with patch(server, "RaphaelApp", FakeApp), \
+             patch(desktop, "available", lambda: available), \
+             patch(desktop, "open_window", open_window):
+            with redirect_stdout(io.StringIO()):
+                code = server.main(argv)
+        return code, rec
+
+    code, rec = run([])
+    wid = rec["windows"][0][2] if rec["windows"] else None
+    check("launcher: opens Raphael's own window first and stops only after other windows close",
+          code == 0 and len(rec["windows"]) == 1 and rec["windows"][0][0] == "http://127.0.0.1:9999/"
+          and bool(wid) and rec["browsers"] == 0 and rec["bye"] == [wid]
+          and rec["watched"] == 1 and rec["stopped"] == 1 and rec["waited"] == 0, rec)
+
+    code, rec = run([], window_result=False)
+    check("launcher: falls back to the browser only when the app window fails",
+          code == 0 and rec["browsers"] == 1 and rec["waited"] == 1 and rec["stopped"] == 1, rec)
+
+    code, rec = run(["--browser"])
+    check("launcher: --browser skips the app window on purpose",
+          code == 0 and not rec["windows"] and rec["browsers"] == 1 and rec["waited"] == 1, rec)
+
+    code, rec = run(["--no-browser"])
+    check("launcher: --no-browser serves without any window or browser",
+          code == 0 and not rec["windows"] and rec["browsers"] == 0 and rec["waited"] == 1, rec)
+
+    code, rec = run([], existing=True)
+    check("launcher: a second launch opens a window but never owns the shared server",
+          code == 0 and len(rec["windows"]) == 1 and rec["browsers"] == 0
+          and rec["watched"] == 0 and rec["stopped"] == 0 and rec["waited"] == 0, rec)
+
+    work = tempfile.TemporaryDirectory()
+    app = server.RaphaelApp(data_dir=work.name)
+    try:
+        app.start(port=0, open_browser=False)
+        st, _, data = request(app, "POST", "/api/window/ping", {"id": "abc"})
+        check("server: window ping registers a native window", st == 200 and data.get("windows") == 1, data)
+        app._windows["old"] = time.time() - 60
+        check("server: stale windows are forgotten", app.window_count() == 1)
+        st, _, data = request(app, "POST", "/api/window/bye", {"id": "abc"})
+        check("server: window bye clears it", st == 200 and data.get("windows") == 0, data)
+    finally:
+        app.stop()
+        work.cleanup()
+
+
 def main():
     test_timeparse()
     test_store()
@@ -753,6 +876,8 @@ def main():
     test_tools_and_instant()
     test_single_instance()
     test_api()
+    test_desktop()
+    test_launcher_routes()
     print()
     if FAILS:
         print("%d check(s) failed: %s" % (len(FAILS), ", ".join(FAILS)))

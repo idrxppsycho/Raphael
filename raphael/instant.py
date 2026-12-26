@@ -1,7 +1,6 @@
 """Fast, reliable replies for clear commands that don't need the model."""
 
 import re
-import time
 from datetime import datetime
 from pathlib import Path
 
@@ -47,10 +46,6 @@ def _strip_address(text):
     return s.strip()
 
 
-def _pick(options, seed=""):
-    return options[int(time.time() // 60 + len(seed)) % len(options)]
-
-
 def _m(pattern, text):
     return re.match(pattern, text, flags=re.I)
 
@@ -82,28 +77,16 @@ def handle(text, store, tools):
     bare = low.strip(" ?!.,")
     settings = store.full()["settings"]
     user = settings.get("userName", "")
-    hour = datetime.now().hour
-    time_greet = "Good morning" if hour < 12 else ("Good afternoon" if hour < 18 else "Good evening")
-
     if GREETINGS.match(bare):
-        if "good night" in bare:
-            return _result("Good night%s. Sleep well." % (", " + user if user else ""))
-        if "good morning" in bare:
-            return _result(_pick(["%s%s. What are we getting into today?" % (time_greet, ", " + user if user else ""),
-                                  "Morning%s! Coffee first, or are we diving in?" % (", " + user if user else "")], bare))
-        if "good afternoon" in bare or "good evening" in bare:
-            return _result("%s%s. What can I do for you?" % (time_greet, ", " + user if user else ""))
-        return _result(_pick(["Hey%s. What's on your mind?" % (", " + user if user else ""),
-                              "Hi%s — good to see you." % (", " + user if user else ""),
-                              "Hey there%s. What do you need?" % (", " + user if user else "")], bare))
+        return _result("What do you need?")
     if THANKS.match(bare):
-        return _result(_pick(["Anytime%s." % (", " + user if user else ""), "You're welcome. I've got you.", "Happy to help."], bare))
+        return _result("Acknowledged.")
     if re.match(r"^(how are you( doing| today)?|how's it going|how are things|how have you been|you good|you okay)[?!. ]*$", bare):
-        return _result("Running clean and glad to be here. How are you feeling?")
+        return _result("Operational.")
     if re.match(r"^(who are you|what are you|tell me about yourself|what's your name|what is your name|who is raphael|what model are you|which model are you|are you raphllm)[?!. ]*$", bare):
-        return _result("I'm Raphael — your corner-of-the-screen companion. My mind is raphLLM 2.0: a hosted upstream (the default gateway has two fallbacks), or a local Ollama Modelfile built on qwen3.5:4b. I'm not trained weights yet — a weight-trained raphLLM is the goal one day. I chat, remember what matters, and actually get things done on your computer.")
+        return _result("I'm Raphael, the assistant running on this computer. My mind is raphLLM 2.0: a hosted upstream (the default gateway has two fallbacks), or a local Ollama Modelfile built on qwen3.5:4b. I'm not trained weights yet — a weight-trained raphLLM is the goal one day. I run commands and tools on this computer.")
     if re.match(r"^(help|what can you do|what do you do|commands|your commands|capabilities|what are your features|show me what you can do)[?!. ]*$", bare):
-        return _result("I can chat naturally, open apps and sites, check weather and news, search the web, set reminders and timers, keep notes and memories, run focus sessions, track habits, journal with you, manage your schedule, check Gmail, and look after your computer. Just ask the way you'd ask a friend.")
+        return _result("I can chat, open apps and sites, check weather and news, search the web, set reminders and timers, keep notes and memories, run focus sessions, track habits, keep a journal, manage your schedule, check Gmail, and run computer actions.")
 
     cmd = _strip_address(raw).strip(" ?!.")
     if not cmd:
@@ -114,16 +97,16 @@ def handle(text, store, tools):
     if m:
         new_name = m.group(1).strip(" .").title()[:80]
         store.update_settings({"userName": new_name})
-        return _result("Nice to meet you, %s. I'll remember that." % new_name)
+        return _result("Name saved: %s." % new_name)
     if re.match(r"^(what's my name|what is my name|who am i|do you know my name)$", c):
-        return _result("You're %s — of course I remember." % user if user else "I don't know your name yet. Tell me \"my name is …\" and I'll keep it.")
+        return _result("You're %s." % user if user else "No name saved. Say \"my name is …\".")
     m = _m(r"^(?:my city is|i live in|set (?:my )?(?:home )?city to|home city is)\s+(.{1,60})$", cmd)
     if m:
         city = m.group(1).strip(" .").title()[:80]
         store.update_settings({"homeCity": city})
-        return _result("Got it — %s is home now. I'll use it for weather and your briefing." % city)
+        return _result("Home city saved: %s." % city)
     if re.match(r"^(where do i live|what's my (home )?city|what is my (home )?city)$", c):
-        return _result("%s is your home city." % settings.get("homeCity") if settings.get("homeCity") else "You haven't told me your city yet. Say \"my city is …\".")
+        return _result("%s is your home city." % settings.get("homeCity") if settings.get("homeCity") else "No home city saved. Say \"my city is …\".")
     m = (re.match(r"^(?:change|set|switch|use)\s+(?:the\s+)?theme\s+to\s+([a-z ]+)$", c)
          or re.match(r"^switch\s+to\s+([a-z ]+?)(?:\s+theme)?$", c)
          or re.match(r"^use\s+(?:the\s+)?([a-z ]+?)\s+theme$", c)
@@ -135,7 +118,7 @@ def handle(text, store, tools):
             store.update_settings({"theme": wanted})
             action = {"tool": "theme", "args": {"theme": wanted}, "result": "Theme: %s" % wanted, "ok": True}
             return _result("Switched to the %s theme." % THEME_NAMES[wanted], [action])
-        return _result("I have these themes: %s. Which one sounds good?" % ", ".join(THEME_NAMES[t] for t in THEMES))
+        return _result("Themes: %s. Say \"change theme to <name>\"." % ", ".join(THEME_NAMES[t] for t in THEMES))
     if re.match(r"^(list|show|what are)( the| my)? themes$", c):
         return _result("Themes: %s. Say \"change theme to Sakura\" to switch." % ", ".join(THEME_NAMES[t] for t in THEMES))
 
@@ -157,7 +140,7 @@ def handle(text, store, tools):
         city = re.sub(r"^the\s+", "", city, flags=re.I)
         city = city or settings.get("homeCity", "")
         if not city:
-            return _result("Which city should I check? You can also set your home city in Settings → General.")
+            return _result("Which city? Set a home city in Settings → General.")
         return _run(tools, "weather", {"city": city})
 
     m = (_m(r"^(?:tell me |give me |show me )?(?:the )?(news|headlines|top stories|latest news)(?:\s+(?:about|on)\s+(.+))?$", cmd)
@@ -263,7 +246,7 @@ def handle(text, store, tools):
     m = _m(r"^log (?:my )?mood(?: as|:)?\s*(great|good|okay|low|rough)\b(?:[:\-]\s*(.+))?$", cmd)
     if m:
         mood = m.group(1)
-        entry = (m.group(2) or "").strip() or "Feeling %s today." % mood
+        entry = (m.group(2) or "").strip() or "Mood: %s." % mood
         return _run(tools, "journal_add", {"text": entry, "mood": mood})
     m = _m(r"^(?:journal|dear diary|write in my journal|journal entry|log in my journal)[:\s]+(.+)$", cmd)
     if m:

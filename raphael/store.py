@@ -340,7 +340,7 @@ class Store:
         now = time.localtime()
         today = time.strftime("%Y-%m-%d", now)
         lines = []
-        name = s.get("userName") or "friend"
+        name = s.get("userName") or "unknown"
         lines.append("Person's name: %s" % name)
         if s.get("homeCity"):
             lines.append("Home city: %s" % s["homeCity"])

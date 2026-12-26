@@ -13,7 +13,8 @@ REQUIRED = [
     "raphael/__init__.py", "raphael/__main__.py", "raphael/server.py", "raphael/brain.py",
     "raphael/tools.py", "raphael/instant.py", "raphael/store.py", "raphael/bridge.py",
     "raphael/web.py", "raphael/mail.py", "raphael/config.py", "raphael/timeparse.py",
-    "raphael/ui/index.html", "raphael/ui/style.css", "raphael/ui/orb.js", "raphael/ui/app.js",
+    "raphael/desktop.py", "raphael/ui/index.html", "raphael/ui/style.css", "raphael/ui/orb.js",
+    "raphael/ui/aura.js", "raphael/ui/app.js",
     "models/raphllm/Modelfile", "host/app.py", "host/page.py", "host/latest.json",
     "packaging/build-macos.sh", "packaging/build-windows.ps1", "packaging/raphael_entry.py",
     "packaging/windows-installer.iss", "packaging/sign-macos.sh",
@@ -96,12 +97,45 @@ def main():
     installer = text_of(ROOT / "packaging" / "windows-installer.iss")
     check("replacesameversion" not in installer, "Windows installer flags work in Inno Setup 6")
 
+    desktop = text_of(ROOT / "raphael" / "desktop.py")
+    server_py = text_of(ROOT / "raphael" / "server.py")
+    check("create_window" in desktop and "webview.start" in desktop and "ALLOW_DOWNLOADS" in desktop,
+          "desktop.py opens a native window with pywebview", "desktop window module missing")
+    check("desktop.available()" in server_py and "desktop.open_window" in server_py
+          and "--browser" in server_py and "_open_browser" in server_py,
+          "launcher prefers Raphael's own window and keeps a browser fallback",
+          "launcher does not open the app window first")
+    mac_build = text_of(ROOT / "packaging" / "build-macos.sh")
+    win_build = text_of(ROOT / "packaging" / "build-windows.ps1")
+    check("pywebview" in mac_build and "--collect-all webview" in mac_build and "NSAllowsLocalNetworking" in mac_build,
+          "macOS builder bundles pywebview in the app")
+    check("pywebview" in win_build and "--collect-all" in win_build and "webview" in win_build
+          and "webview.platforms.edgechromium" in win_build,
+          "Windows builder bundles pywebview in the app")
+
+    ui_css = text_of(ROOT / "raphael" / "ui" / "style.css")
+    ui_index = text_of(ROOT / "raphael" / "ui" / "index.html")
+    ui_aura = text_of(ROOT / "raphael" / "ui" / "aura.js")
+    ui_orb = text_of(ROOT / "raphael" / "ui" / "orb.js")
+    check('id="aura"' in ui_index and 'class="hud l"' in ui_index and 'class="hud r"' in ui_index
+          and "Optima" in ui_css and "--accent: #f0c860" in ui_css,
+          "HUD carries the classic ink-and-gold style and aura scene", "classic style markers missing")
+    check("DEUS SANAT" in ui_orb and "DEUS SANAT" in ui_aura
+          and "makeRing" in ui_orb and "ring(" in ui_aura,
+          "orb and aura are wrapped in the old ring text", "ring text missing")
+    ui_app = text_of(ROOT / "raphael" / "ui" / "app.js")
+    check("native=1" in desktop and "native=1" in ui_app and "IS_NATIVE" in ui_app
+          and "SpeechRecognition" in ui_app,
+          "desktop window marks the HUD as native so voice copy stays honest")
+    check("this.light" in ui_aura and "this.light" in ui_orb
+          and "window_count" in server_py and "/api/window/ping" in server_py,
+          "light themes draw with ink blending and shared windows keep the server alive")
+
     modelfile = text_of(ROOT / "models" / "raphllm" / "Modelfile")
     modelfile_low = modelfile.lower()
     check("FROM qwen3.5:4b" in modelfile, "local raphLLM base model is qwen3.5:4b")
     check("not trained weights" in modelfile_low and "one day" in modelfile_low,
           "local Modelfile is honest and states the promise")
-    ui_index = text_of(ROOT / "raphael" / "ui" / "index.html")
     check("__TOKEN__" in ui_index and "__VERSION__" in ui_index, "HUD placeholders present")
     ui_low = ui_index.lower()
     for phrase in ("not trained weights", "hosted upstream", "two fallbacks", "qwen3.5:4b",

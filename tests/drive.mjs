@@ -94,6 +94,50 @@ try {
     /online mode sends chat text/i.test(emptyNote) && /hosted raphLLM engine/i.test(emptyNote)
     && /not trained weights/i.test(emptyNote) && /two fallbacks/i.test(emptyNote), emptyNote);
 
+  const classic = await js(`(() => {
+    const cs = getComputedStyle(document.documentElement);
+    const aura = document.getElementById("aura");
+    const orb = document.getElementById("orb");
+    const spacer = document.querySelector("#empty .empty-orb");
+    const hudL = document.querySelector(".hud.l");
+    const hudR = document.querySelector(".hud.r");
+    let auraColors = 0;
+    if (aura && aura.width && aura.getContext) {
+      const g = aura.getContext("2d");
+      const seen = new Set();
+      for (let y = 0; y < aura.height; y += Math.max(1, Math.floor(aura.height / 40))) {
+        for (let x = 0; x < aura.width; x += Math.max(1, Math.floor(aura.width / 40))) {
+          const d = g.getImageData(x, y, 1, 1).data;
+          seen.add(d[0] + "," + d[1] + "," + d[2]);
+        }
+      }
+      auraColors = seen.size;
+    }
+    let orbPixels = 0;
+    if (orb && orb.width && orb.getContext) {
+      const g = orb.getContext("2d");
+      const d = g.getImageData(0, 0, orb.width, orb.height).data;
+      for (let i = 3; i < d.length; i += 400) if (d[i] > 0) orbPixels++;
+    }
+    return {
+      bg: cs.getPropertyValue("--bg").trim(), accent: cs.getPropertyValue("--accent").trim(),
+      serif: cs.getPropertyValue("--serif"), ringTwo: cs.getPropertyValue("--ring-2").trim(),
+      auraW: aura ? aura.width : 0, auraH: aura ? aura.height : 0, auraColors, orbPixels,
+      spacer: spacer ? Math.round(spacer.getBoundingClientRect().width) : 0,
+      hud: !!hudL && !!hudR && (hudL.textContent || "").trim().startsWith("(") && (hudR.textContent || "").trim().startsWith("("),
+      auraClass: !!window.RaphaelAura, orbClass: !!window.RaphaelOrb,
+    };
+  })()`);
+  note("HUD uses the classic ink-and-gold palette and serif display",
+    classic.bg === "#03070d" && classic.accent === "#f0c860" && /Optima|Palatino/.test(classic.serif) && classic.ringTwo === "#6fe3c4",
+    JSON.stringify(classic));
+  note("classic aura canvas paints the room behind the HUD",
+    classic.auraClass && classic.auraW > 600 && classic.auraH > 300 && classic.auraColors > 12,
+    JSON.stringify(classic));
+  note("orb canvas draws the golden orb and its ring text",
+    classic.orbClass && classic.orbPixels > 20 && classic.spacer > 100, JSON.stringify(classic));
+  note("edge HUD digit strips tick like the original Raphael", classic.hud, JSON.stringify(classic));
+
   const plat = await js("navigator.platform");
   note("platform meta matches this computer", (meta.platform === "macOS" && /Mac/i.test(plat)) || (meta.platform === "Windows" && /Win/i.test(plat)) || meta.platform === "Linux", `${meta.platform} / ${plat}`);
 
@@ -129,7 +173,7 @@ try {
   const card = await until(`(() => { const c = document.querySelector(".confirm-card"); return c ? { preview: (c.querySelector(".confirm-preview") || {}).textContent || "", hasCancel: !!c.querySelector('[data-confirm="no"]') } : null; })()`, 10000);
   note("a risky command asks first", !!card && card.preview.includes("Shut down this computer") && card.hasCancel, JSON.stringify(card));
   await click('.confirm-card [data-confirm="no"]');
-  const cancelled = await until(`${countReplies("Okay, I won't.")} >= 1`, 10000);
+  const cancelled = await until(`${countReplies("Cancelled.")} >= 1`, 10000);
   await waitIdle();
   note("Cancel dismisses the pending action", !!cancelled && (await js(`document.querySelectorAll(".confirm-card").length`)) === 0, cancelled || "no cancel reply");
 
@@ -137,7 +181,7 @@ try {
   const card2 = await until(`!!document.querySelector(".confirm-card")`, 10000);
   note("second risky command raises a card", !!card2);
   await ask("no");
-  const cancelled2 = await until(`${countReplies("Okay, I won't.")} >= 2`, 15000);
+  const cancelled2 = await until(`${countReplies("Cancelled.")} >= 2`, 15000);
   await waitIdle();
   note("typing no cancels a pending action", !!cancelled2 && (await js(`document.querySelectorAll(".confirm-card").length`)) === 0, cancelled2 || "no typed cancel reply");
 
@@ -164,7 +208,7 @@ try {
   const mailCard = await until(`(() => { const c = document.querySelector(".confirm-card"); return c ? (c.querySelector(".confirm-preview") || {}).textContent || "" : ""; })()`, 20000);
   note("an email draft asks for confirmation", !!mailCard && mailCard.includes("friend@example.com") && mailCard.includes("Hello"), mailCard || "no email card");
   await click('.confirm-card [data-confirm="no"]');
-  const mailCancelled = await until(`${countReplies("Okay, I won't.")} >= 3`, 10000);
+  const mailCancelled = await until(`${countReplies("Cancelled.")} >= 3`, 10000);
   await waitIdle();
   note("cancelling the email draft works", !!mailCancelled);
 
@@ -227,7 +271,7 @@ try {
   await click('.nav-btn[data-view="today"]');
   await until(`document.querySelector("#view-today")?.classList.contains("on")`, 5000);
   const today = await js(`(() => ({ greeting: (document.querySelector("#todayGreeting") || {}).textContent || "", weather: (document.querySelector("#weatherCard") || {}).textContent || "", stats: (document.querySelector("#coreStats") || {}).textContent || "" }))()`);
-  note("Today view opens with a greeting and weather home", today.greeting.length > 2 && today.weather.toLowerCase().includes("city"), JSON.stringify(today).slice(0, 200));
+  note("Today view opens with the Today heading and weather home", today.greeting.length > 2 && today.weather.toLowerCase().includes("city"), JSON.stringify(today).slice(0, 200));
 
   await sleep(600);
   await js("window.__preReload = true; true");

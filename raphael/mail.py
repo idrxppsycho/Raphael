@@ -72,7 +72,7 @@ def unread(email_addr, password, limit=5):
         client.select("INBOX", readonly=True)
         status, data = client.search(None, "UNSEEN")
         if status != "OK":
-            return {"ok": False, "detail": "Gmail wouldn't show the inbox just now."}
+            return {"ok": False, "detail": "Gmail could not load the inbox."}
         ids = (data[0] or b"").split()
         total = len(ids)
         messages = []
@@ -131,7 +131,7 @@ def send(email_addr, password, to, subject, body, cc="", bcc=""):
                     return False, "\"%s\" doesn't look like a valid email address." % piece
                 recipients.append(piece)
     if not recipients:
-        return False, "Who should I send it to?"
+        return False, "No recipient."
     msg = EmailMessage()
     msg["From"] = formataddr(("", email_addr.strip()))
     msg["To"] = ", ".join(p.strip() for p in re.split(r"[;,]", str(to or "")) if p.strip())
@@ -147,4 +147,4 @@ def send(email_addr, password, to, subject, body, cc="", bcc=""):
     except smtplib.SMTPAuthenticationError:
         return False, "Gmail rejected that login. Use a Google App Password in Settings → Apps."
     except (smtplib.SMTPException, socket.timeout, OSError):
-        return False, "Gmail didn't accept the message just now. Check your connection and try again."
+        return False, "Gmail didn't accept the message. Check the connection."

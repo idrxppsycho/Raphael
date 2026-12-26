@@ -122,7 +122,7 @@ class Tools:
             preview = "Send email to %s · %s" % (to, subject)
             if cc:
                 preview += " · cc %s" % cc
-            say = "I've got that email ready for %s. Want me to send it?" % to
+            say = "Send this email to %s?" % to
             clean = {"to": to, "subject": _arg(args, "subject"), "body": _arg(args, "body"),
                      "cc": cc, "bcc": _arg(args, "bcc")}
         elif tool == "power":
@@ -132,18 +132,18 @@ class Tools:
             if action not in labels:
                 return None, _fail("I can sleep, lock, restart or shut down the computer.")
             preview = labels[action]
-            say = "Just to be sure — %s?" % preview.lower()
+            say = "Confirm: %s?" % preview.lower()
             clean = {"action": action}
         elif tool == "close_app":
             name = _arg(args, "app", "name", "target")
             if not name:
                 return None, _fail("Which app should I close?")
             preview = "Close %s" % name[:100]
-            say = "Want me to close %s? Unsaved work might be lost." % name[:100]
+            say = "Close %s? Unsaved work might be lost." % name[:100]
             clean = {"app": name[:100]}
         elif tool == "quit_self":
             preview = "Close Raphael"
-            say = "Close Raphael for now?"
+            say = "Close Raphael?"
             clean = {}
         else:
             return None, _fail("Unknown confirmation.")
@@ -174,10 +174,10 @@ class Tools:
             if item is None and not pending_id and self.pending:
                 item = max(self.pending.values(), key=lambda v: v.get("_at", 0))
             if item is None:
-                return {"ok": False, "say": "That confirmation expired. Ask me again and I'll set it up.", "expired": True}
+                return {"ok": False, "say": "That confirmation expired. Ask again.", "expired": True}
             self.pending.pop(item["id"], None)
         if not approve:
-            return {"ok": True, "say": "Okay, I won't.", "action": None, "cancelled": True}
+            return {"ok": True, "say": "Cancelled.", "action": None, "cancelled": True}
         if item["tool"] == "email_send":
             settings = self.store.full()["settings"]
             a = item["args"]
@@ -206,7 +206,7 @@ class Tools:
         try:
             return handler(args)
         except Exception:
-            return _fail("That didn't work. Let me know if you want to try a different way.")
+            return _fail("That didn't work.")
 
     def _t_open_app(self, a):
         ok, msg = bridge.open_app(_arg(a, "app", "name", "target"))
@@ -234,7 +234,7 @@ class Tools:
     def _t_weather(self, a):
         city = _arg(a, "city", "place", "location") or self.store.full()["settings"].get("homeCity", "")
         if not city:
-            return _fail("Which city should I check? You can also set a home city in Settings → General.")
+            return _fail("Which city? Set a home city in Settings → General.")
         units = self.store.full()["settings"].get("units", "imperial")
         try:
             w = web.get_weather(city, units)
@@ -262,7 +262,7 @@ class Tools:
         if ms is None:
             return _fail("When should \"%s\" be? Try 'tomorrow at 3 pm' or 'in 2 hours'." % title)
         if ms < now_ms() - 5 * 60 * 1000:
-            return _fail("That time is already in the past. What future time did you mean?")
+            return _fail("That time is in the past. Give a future time.")
         entry = {"id": new_id("s"), "title": title[:140], "when": ms, "done": False}
         self.store.mutate(lambda s: s["schedule"].append(entry))
         msg = "Added \"%s\" for %s." % (entry["title"], _pretty(ms))
@@ -413,7 +413,7 @@ class Tools:
         self.store.mutate(forget)
         if not removed:
             return _fail("I couldn't find anything about \"%s\" in my memory." % query)
-        return _ok("Forgotten.", "Done — I forgot %s." % ", ".join("\"%s\"" % m["text"][:80] for m in removed[:3]))
+        return _ok("Forgotten.", "Forgot: %s." % ", ".join("\"%s\"" % m["text"][:80] for m in removed[:3]))
 
     def _t_habit_add(self, a):
         name = _arg(a, "name", "habit", "title")
@@ -454,7 +454,7 @@ class Tools:
         self.store.mutate(check)
         if holder["already"]:
             return _ok("%s is already checked off today." % match["name"])
-        return _ok("Checked off %s for today." % match["name"], "Checked off \"%s\" for today. Nice." % match["name"])
+        return _ok("Checked off %s for today." % match["name"], "Checked off \"%s\" for today." % match["name"])
 
     def _t_habit_list(self, a):
         habits = self.store.full()["habits"]
@@ -472,7 +472,7 @@ class Tools:
     def _t_journal_add(self, a):
         text = _arg(a, "text", "entry", "content")
         if not text:
-            return _fail("What would you like to write in your journal?")
+            return _fail("Nothing to save. Add journal text.")
         mood = str(_arg(a, "mood", default="")).lower().strip()
         if mood not in ("great", "good", "okay", "low", "rough"):
             low = text.lower()
@@ -488,15 +488,13 @@ class Tools:
                 mood = "okay"
         entry = {"id": new_id("j"), "mood": mood, "text": text[:5000], "at": now_ms()}
         self.store.mutate(lambda s: s["journal"].insert(0, entry))
-        warm = {"great": "Love that for you.", "good": "That sounds good.", "okay": "Thanks for checking in with yourself.",
-                "low": "I'm glad you wrote it down. Be gentle with yourself.", "rough": "That sounds heavy. I'm here."}.get(mood, "")
-        msg = ("Saved to your journal. " + warm).strip()
+        msg = "Saved to your journal."
         return _ok(msg, msg, {"entry": entry})
 
     def _t_journal_read(self, a):
         entries = self.store.full()["journal"]
         if not entries:
-            return _ok("Your journal is empty.", "Your journal is empty for now.")
+            return _ok("Your journal is empty.", "Your journal is empty.")
         limit = int(max(1, min(10, _num(a, "limit", "count", default=5) or 5)))
         lines = []
         for e in sorted(entries, key=lambda x: -x.get("at", 0))[:limit]:
@@ -509,7 +507,7 @@ class Tools:
     def _t_focus_start(self, a):
         if self.store.full()["focus"].get("active"):
             active = self.store.full()["focus"]["active"]
-            return _fail("A focus session is already running (%s). Want me to stop it first?" % active.get("label", "Focus"))
+            return _fail("A focus session is already running (%s). Stop it first." % active.get("label", "Focus"))
         minutes = int(max(1, min(240, _num(a, "minutes", "mins", default=25) or 25)))
         label = _arg(a, "label", "task", "what") or "Focus"
         now = now_ms()
@@ -519,7 +517,7 @@ class Tools:
             state["focus"]["active"] = active
             return state
         self.store.mutate(start)
-        msg = "Focus started: %d minutes on %s. I'll be here — go do the thing." % (minutes, label)
+        msg = "Focus started: %d minutes on %s." % (minutes, label)
         return _ok(msg, msg, {"focus": active})
 
     def _t_focus_stop(self, a):
@@ -533,7 +531,7 @@ class Tools:
             state["focus"]["sessions"] = (state["focus"].get("sessions") or [])[-499:] + [session]
             return state
         self.store.mutate(stop)
-        return _ok("Focus session wrapped. Nice work.", "Ended the focus session (%s, %d minutes logged). Nice work." % (active.get("label", "Focus"), session["minutes"]), {"session": session})
+        return _ok("Focus session ended.", "Ended the focus session (%s, %d minutes logged)." % (active.get("label", "Focus"), session["minutes"]), {"session": session})
 
     def _t_system_info(self, a):
         info = bridge.system_info()
@@ -619,10 +617,7 @@ class Tools:
         state = self.store.full()
         s = state["settings"]
         now = datetime.now()
-        hour = now.hour
-        greet = "Good morning" if hour < 12 else ("Good afternoon" if hour < 18 else "Good evening")
-        name = s.get("userName") or "friend"
-        lines = ["%s, %s. It's %s." % (greet, name, now.strftime("%A, %B %d").replace(" 0", " "))]
+        lines = ["Briefing. It's %s." % now.strftime("%A, %B %d").replace(" 0", " ")]
         city = s.get("homeCity", "")
         if city:
             try:
@@ -646,7 +641,7 @@ class Tools:
             if open_habits:
                 lines.append("Habits still open: " + ", ".join(open_habits[:6]) + ".")
             else:
-                lines.append("All your habits are done for today. Lovely.")
+                lines.append("All habits are done for today.")
         if s.get("gmailAppPassword") and s.get("gmailEmail"):
             summary = mail.unread_text(s["gmailEmail"], s["gmailAppPassword"], 3)
             if "unread email" in summary and "rejected" not in summary and "couldn't reach" not in summary:
@@ -657,4 +652,4 @@ class Tools:
     def _t_quit_self(self, a):
         if self.shutdown_cb:
             threading.Timer(1.2, self.shutdown_cb).start()
-        return _ok("Shutting Raphael down. See you soon.", "Shutting Raphael down. See you soon.")
+        return _ok("Shutting Raphael down.", "Shutting Raphael down.")

@@ -7,7 +7,8 @@ DEFAULT_HOSTED_URL = os.environ.get("RAPHAEL_HOSTED_URL", "https://raphael-host.
 DEFAULT_HOSTED_MODEL = "raphllm:2.0"
 DEFAULT_OLLAMA_URL = "http://127.0.0.1:11434"
 DEFAULT_LOCAL_MODEL = "raphllm:2.0"
-DEFAULT_PERSONALITY = "You are raphLLM 2.0, the warm, sharp, humanlike mind inside Raphael."
+DEFAULT_PERSONALITY = "You are raphLLM 2.0, the cold, terse, efficient mind inside Raphael."
+LEGACY_PERSONALITY = "You are raphLLM 2.0, the warm, sharp, humanlike mind inside Raphael."
 
 THEMES = ["arc", "midnight", "sakura", "ember", "amethyst", "ocean", "matcha", "graphite", "daylight"]
 VIEWS = ["chat", "today", "focus", "habits", "journal", "schedule", "notes", "memory"]
@@ -104,6 +105,8 @@ def clean_settings(partial, base=None):
             out[key] = str(value or "")
     if out.get("wakeWord"):
         out["wakeWord"] = out["wakeWord"][:24]
+    if out.get("personality") == LEGACY_PERSONALITY:
+        out["personality"] = DEFAULT_PERSONALITY
     return out
 
 
