@@ -27,6 +27,15 @@ def _now_text():
 
 
 def _friendly_http(code, body, local):
+    if code == 502:
+        try:
+            err = (json.loads(body) or {}).get("error")
+            msg = err.get("message") if isinstance(err, dict) else ""
+            if isinstance(msg, str) and msg.strip():
+                return msg.strip()[:300]
+        except Exception:
+            pass
+        return "raphLLM's engine had a brief hiccup. Try that again in a moment."
     if code == 429:
         return "raphLLM is getting a lot of requests right now. Give it a few seconds and try again."
     if code in (401, 403):

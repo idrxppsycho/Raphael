@@ -614,6 +614,12 @@ def test_api():
         check("api: upstream 5xx is friendly", st == 200 and data["ok"] is False and "hiccup" in data["say"])
         check("api: app does not retry a failing gateway chat", len(engine.requests) == 1)
         engine.requests.clear()
+        engine.handler = lambda body: (502, {"error": {"message": "Every hosted model is busy or over its limit. (tried all 3 raphLLM engines)."}})
+        st, _, data = request(app, "POST", "/api/chat", {"messages": [{"role": "user", "content": "Tell me a long story about a calm river."}], "view": "chat"})
+        check("api: app shows the gateway's plain fallback failure",
+              st == 200 and data["ok"] is False and "tried all 3" in data["say"], str(data))
+        engine.handler = lambda body: {"say": "Hello from raphLLM.", "actions": [], "observe": False}
+        engine.requests.clear()
 
         st, _, data = request(app, "POST", "/api/gmail", {"email": "bad-email"})
         check("api: invalid gmail rejected", st == 400 and data["ok"] is False)

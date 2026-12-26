@@ -58,7 +58,8 @@ def main():
     readme_text = text_of(readme).lower()
     check(readme.is_file() and readme.stat().st_size > 1000, "README.md is written", "%d bytes" % (readme.stat().st_size if readme.is_file() else 0))
     for phrase in ("not trained weights", "z-ai/glm-5.3:free", "google/gemma-4-31b-it:free",
-                   "prime-intellect/intellect-4:free", "qwen3.5:4b", "online mode sends chat text", "one day"):
+                   "prime-intellect/intellect-4:free", "qwen3.5:4b", "online mode sends chat text", "one day",
+                   "50 requests per day", "00:00 utc"):
         check(phrase in readme_text, "README explains: " + phrase)
 
     latest = {}

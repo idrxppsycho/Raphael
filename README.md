@@ -153,6 +153,6 @@ Raphael.cmd         Windows launcher
 ## Honest limits
 
 - raphLLM is not trained weights yet. Online quality and availability depend on the free upstream models; local quality depends on `qwen3.5:4b` running in Ollama.
-- Fallbacks share the same OpenRouter key and free-tier limits. If all three engines are busy or down, Raphael returns a clear message instead of pretending to answer.
+- Fallbacks share the same OpenRouter key and free-tier limits. OpenRouter's `:free` models allow 20 requests per minute and 50 requests per day (1,000 per day once the account has bought at least $10 of credits in total). Failed attempts count, and the daily cap resets at 00:00 UTC. Two fallbacks help when one upstream is busy or broken; they do not add separate quota. If all three engines are busy, rate-limited, or out of quota, Raphael says so plainly and suggests Local mode instead of pretending to answer. Adding $10 of OpenRouter credits once raises the free daily cap to 1,000 requests; separate provider keys would be needed for truly independent quota.
 - Desktop builds produced from source are unsigned. Sign and notarize them before sharing widely.
 - Windows builds are produced by PowerShell or GitHub Actions and must be tested on Windows; speech and wake-word support depend on the browser.
