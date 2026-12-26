@@ -39,7 +39,7 @@ Name: "desktopicon"; Description: "Create a desktop shortcut"; GroupDescription:
 Name: "startwithwindows"; Description: "Start Raphael when I sign in"; GroupDescription: "Startup:"; Flags: unchecked
 
 [Files]
-Source: "{#SourcePath}"; DestDir: "{app}"; Flags: ignoreversion replacesameversion
+Source: "{#SourcePath}"; DestDir: "{app}"; Flags: ignoreversion
 
 [Icons]
 Name: "{group}\{#AppName}"; Filename: "{app}\{#SourceExe}"; WorkingDir: "{app}"; Comment: "Raphael, your AI companion"

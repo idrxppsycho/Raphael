@@ -93,6 +93,9 @@ def main():
     check("UPSTREAM_FALLBACKS" in render and "google/gemma-4-31b-it:free" in render
           and "prime-intellect/intellect-4:free" in render, "render blueprint sets both fallbacks")
 
+    installer = text_of(ROOT / "packaging" / "windows-installer.iss")
+    check("replacesameversion" not in installer, "Windows installer flags work in Inno Setup 6")
+
     modelfile = text_of(ROOT / "models" / "raphllm" / "Modelfile")
     modelfile_low = modelfile.lower()
     check("FROM qwen3.5:4b" in modelfile, "local raphLLM base model is qwen3.5:4b")
