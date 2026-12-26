@@ -1,0 +1,585 @@
+"""Local HTTP server that serves the Raphael HUD and its API."""
+
+import hmac
+import html
+import json
+import os
+import platform
+import re
+import secrets
+import shutil
+import subprocess
+import sys
+import threading
+import time
+import urllib.error
+import urllib.parse
+import urllib.request
+import webbrowser
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+
+from . import MODEL_NAME, __version__, bridge, instant, mail, web
+from .brain import Brain
+from .config import DEFAULT_SETTINGS, VIEWS
+from .store import Store
+from .tools import Tools
+
+DEFAULT_PORT = 8765
+MAX_BODY = 8 * 1024 * 1024
+CSP = ("default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; "
+       "img-src 'self' data: blob:; font-src 'self'; connect-src 'self'; "
+       "media-src 'self' data: blob:; object-src 'none'; base-uri 'none'; "
+       "frame-ancestors 'none'; form-action 'none'")
+STATIC_FILES = {
+    "/style.css": ("style.css", "text/css; charset=utf-8"),
+    "/app.js": ("app.js", "application/javascript; charset=utf-8"),
+    "/orb.js": ("orb.js", "application/javascript; charset=utf-8"),
+}
+YES_RE = re.compile(r"^(yes|yeah|yep|yup|sure|okay|ok|do it|go ahead|send it|confirm|yes please|sounds good|please do)\b[!. ]*$", re.I)
+NO_RE = re.compile(r"^(no|nope|nah|cancel|don't|dont|do not|stop|never ?mind|no thanks|not now)\b[!. ]*$", re.I)
+
+
+def platform_name():
+    if sys.platform == "darwin":
+        return "macOS"
+    if os.name == "nt":
+        return "Windows"
+    return "Linux"
+
+
+def _ui_dir():
+    here = Path(__file__).resolve().parent / "ui"
+    if here.is_dir():
+        return here
+    base = getattr(sys, "_MEIPASS", None)
+    if base:
+        for cand in (Path(base) / "raphael" / "ui", Path(base) / "ui"):
+            if cand.is_dir():
+                return cand
+    return here
+
+
+def _version_tuple(text):
+    nums = []
+    for piece in re.split(r"[^0-9]+", str(text or "")):
+        if piece.isdigit():
+            nums.append(int(piece))
+    return tuple(nums) if nums else (0,)
+
+
+def _update_url():
+    return os.environ.get("RAPHAEL_UPDATE_URL", "https://raphael-host.onrender.com/update.json")
+
+
+def _default_port():
+    try:
+        return int(os.environ.get("RAPHAEL_PORT", str(DEFAULT_PORT)))
+    except ValueError:
+        return DEFAULT_PORT
+
+
+class _HTTPServer(ThreadingHTTPServer):
+    daemon_threads = True
+    allow_reuse_address = os.name != "nt"
+
+
+class RaphaelApp:
+    def __init__(self, data_dir=None):
+        self.store = Store(data_dir)
+        self.tools = Tools(self.store, shutdown_cb=self.stop)
+        self.brain = Brain(self.store, self.tools)
+        self.token = secrets.token_urlsafe(24)
+        self.ui_dir = _ui_dir()
+        self.httpd = None
+        self.thread = None
+        self.port = None
+        self.url = ""
+        self.existing = False
+        self._stop_event = threading.Event()
+
+    # ---- lifecycle ----
+    def _existing_instance(self, port):
+        url = "http://127.0.0.1:%d/" % port
+        req = urllib.request.Request(url + "api/version", headers={"User-Agent": "Raphael/%s" % __version__, "Accept": "application/json"})
+        try:
+            with urllib.request.urlopen(req, timeout=1.0) as res:
+                data = json.loads(res.read(50000).decode("utf-8", "replace"))
+        except Exception:
+            return ""
+        if isinstance(data, dict) and data.get("model") == MODEL_NAME and data.get("version") == __version__:
+            return url
+        return ""
+
+    def start(self, port=0, open_browser=False):
+        if self.httpd is not None or self.existing:
+            return self.url
+        self._stop_event.clear()
+        port = int(port)
+        if port > 0:
+            running = self._existing_instance(port)
+            if running:
+                self.existing = True
+                self.port = port
+                self.url = running
+                if open_browser:
+                    self._open_browser()
+                return self.url
+        try:
+            self.httpd = _HTTPServer(("127.0.0.1", port), Handler)
+        except OSError:
+            if port == 0:
+                raise
+            self.httpd = _HTTPServer(("127.0.0.1", 0), Handler)
+        self.httpd.app = self
+        self.port = self.httpd.server_address[1]
+        self.url = "http://127.0.0.1:%d/" % self.port
+        self.thread = threading.Thread(target=self.httpd.serve_forever, kwargs={"poll_interval": 0.2}, name="raphael-http", daemon=True)
+        self.thread.start()
+        if open_browser:
+            threading.Timer(0.25, lambda: self._open_browser()).start()
+        return self.url
+
+    def _open_browser(self):
+        url = self.url
+        if sys.platform == "darwin":
+            for app in ("Google Chrome", "Microsoft Edge", "Brave Browser", "Chromium"):
+                if Path("/Applications/%s.app" % app).is_dir() and shutil.which("open"):
+                    code, _, _ = bridge._run(["open", "-a", app, url], timeout=8)
+                    if code == 0:
+                        return
+        elif os.name == "nt":
+            local = os.environ.get("LOCALAPPDATA", "")
+            pf = os.environ.get("PROGRAMFILES", "")
+            pf86 = os.environ.get("PROGRAMFILES(X86)", "")
+            candidates = [
+                os.path.join(pf, "Google", "Chrome", "Application", "chrome.exe"),
+                os.path.join(pf86, "Google", "Chrome", "Application", "chrome.exe"),
+                os.path.join(local, "Google", "Chrome", "Application", "chrome.exe"),
+                os.path.join(pf86, "Microsoft", "Edge", "Application", "msedge.exe"),
+                os.path.join(pf, "Microsoft", "Edge", "Application", "msedge.exe"),
+                shutil.which("chrome.exe") or "", shutil.which("msedge.exe") or "",
+            ]
+            flags = getattr(subprocess, "CREATE_NEW_PROCESS_GROUP", 0) | getattr(subprocess, "DETACHED_PROCESS", 0)
+            for exe in candidates:
+                if exe and Path(exe).is_file():
+                    try:
+                        subprocess.Popen([exe, url], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, creationflags=flags)
+                        return
+                    except OSError:
+                        pass
+        try:
+            webbrowser.open(url, new=2)
+        except Exception:
+            pass
+
+    def stop(self):
+        self._stop_event.set()
+        httpd = self.httpd
+        self.httpd = None
+        if httpd is not None:
+            try:
+                httpd.shutdown()
+            except Exception:
+                pass
+            try:
+                httpd.server_close()
+            except Exception:
+                pass
+
+    def wait(self):
+        self._stop_event.wait()
+
+    # ---- pages ----
+    def _modelfile_cmd(self):
+        path = self.ui_dir.parent.parent / "models" / "raphllm" / "Modelfile"
+        if path.is_file():
+            return 'ollama create raphllm:2.0 -f "%s"' % path
+        return "ollama create raphllm:2.0 -f models/raphllm/Modelfile"
+
+    def render_index(self):
+        template = (self.ui_dir / "index.html").read_text(encoding="utf-8")
+        return (template.replace("__TOKEN__", self.token)
+                        .replace("__VERSION__", html.escape(__version__))
+                        .replace("__PLATFORM__", html.escape(platform_name()))
+                        .replace("__MODELFILE_CMD__", html.escape(self._modelfile_cmd(), quote=False)))
+
+    def state_response(self):
+        return {"ok": True, "state": self.store.public(),
+                "meta": {"version": __version__, "platform": platform_name(), "model": MODEL_NAME}}
+
+    def check_update(self):
+        req = urllib.request.Request(_update_url(), headers={"User-Agent": "Raphael/%s" % __version__, "Accept": "application/json"})
+        try:
+            with urllib.request.urlopen(req, timeout=6) as res:
+                data = json.loads(res.read(300000).decode("utf-8", "replace"))
+        except Exception:
+            return {"ok": False, "error": "I couldn't check for updates right now. Try again in a bit."}
+        if not isinstance(data, dict) or not data.get("version"):
+            return {"ok": False, "error": "The update service sent back something unexpected."}
+        latest = str(data.get("version"))
+        notes = str(data.get("notes") or "")
+        plat = platform_name()
+        link = data.get("page") or ""
+        if plat == "macOS":
+            link = data.get("mac") or link
+        elif plat == "Windows":
+            link = data.get("win_setup") or data.get("win") or link
+        return {"ok": True, "current": __version__, "latest": latest,
+                "newer": _version_tuple(latest) > _version_tuple(__version__),
+                "notes": notes, "link": str(link)}
+
+    def chat(self, payload):
+        messages = payload.get("messages")
+        clean = []
+        if isinstance(messages, list):
+            for m in messages[-20:]:
+                if isinstance(m, dict) and m.get("role") in ("user", "assistant"):
+                    clean.append({"role": m["role"], "content": str(m.get("content") or "")[:9000]})
+        last_user = next((m["content"].strip() for m in reversed(clean) if m["role"] == "user"), "")
+        view = payload.get("view") if payload.get("view") in VIEWS else "chat"
+        if not last_user:
+            return {"ok": False, "say": "I didn't catch that. Say it again?", "error": "empty", "actions": [], "state": self.store.public()}
+
+        pending = self.tools.latest_pending()
+        if pending and len(last_user) <= 48:
+            approve = None
+            if YES_RE.match(last_user):
+                approve = True
+            elif NO_RE.match(last_user):
+                approve = False
+            if approve is not None:
+                result = self.tools.confirm(pending["id"], approve)
+                out = {"ok": bool(result.get("ok", True)), "say": result.get("say") or ("Done." if approve else "Okay, I won't."),
+                       "actions": [result["action"]] if result.get("action") else [], "state": self.store.public()}
+                if result.get("expired"):
+                    out["error"] = "expired"
+                return out
+
+        if self.store.full()["settings"].get("instantCommands", True):
+            try:
+                quick = instant.handle(last_user, self.store, self.tools)
+            except Exception:
+                quick = None
+            if quick is not None:
+                quick.setdefault("actions", [])
+                quick["state"] = self.store.public()
+                return quick
+
+        result = self.brain.chat(clean, view)
+        result["state"] = self.store.public()
+        result.setdefault("actions", [])
+        return result
+
+
+class _BodyError(Exception):
+    def __init__(self, code, message):
+        self.code = code
+        self.message = message
+
+
+class Handler(BaseHTTPRequestHandler):
+    protocol_version = "HTTP/1.1"
+    server_version = "Raphael/2.0"
+    sys_version = ""
+
+    def log_message(self, fmt, *args):
+        pass
+
+    @property
+    def app(self):
+        return self.server.app
+
+    def _allowed_hosts(self):
+        port = self.app.port
+        hosts = {"127.0.0.1:%d" % port, "localhost:%d" % port}
+        if port == 80:
+            hosts |= {"127.0.0.1", "localhost"}
+        return hosts
+
+    def _allowed_origins(self):
+        port = self.app.port
+        origins = {"http://127.0.0.1:%d" % port, "http://localhost:%d" % port}
+        if port == 80:
+            origins |= {"http://127.0.0.1", "http://localhost"}
+        return origins
+
+    def _host_ok(self):
+        host = (self.headers.get("Host") or "").strip().lower()
+        return host in self._allowed_hosts()
+
+    def _origin_ok(self):
+        origin = (self.headers.get("Origin") or "").strip().rstrip("/")
+        return not origin or origin.lower() in self._allowed_origins()
+
+    def _auth_ok(self):
+        token = self.headers.get("X-Raphael-Token") or ""
+        return hmac.compare_digest(token, self.app.token)
+
+    def _send(self, code, body, ctype, extra=None, cache="no-store"):
+        if isinstance(body, str):
+            body = body.encode("utf-8")
+        self.send_response(code)
+        self.send_header("Content-Type", ctype)
+        self.send_header("Content-Length", str(len(body)))
+        self.send_header("Cache-Control", cache)
+        self.send_header("X-Content-Type-Options", "nosniff")
+        self.send_header("Referrer-Policy", "no-referrer")
+        self.send_header("X-Frame-Options", "DENY")
+        self.send_header("Content-Security-Policy", CSP)
+        if extra:
+            for key, value in extra.items():
+                self.send_header(key, value)
+        self.end_headers()
+        if body:
+            try:
+                self.wfile.write(body)
+            except (BrokenPipeError, ConnectionResetError):
+                pass
+
+    def _json(self, code, obj):
+        self._send(code, json.dumps(obj, ensure_ascii=False, separators=(",", ":")), "application/json; charset=utf-8")
+
+    def _bad(self, code, message, extra=None):
+        payload = {"ok": False, "error": message, "message": message}
+        if extra:
+            payload.update(extra)
+        self._json(code, payload)
+
+    def _unauthorized(self):
+        self._bad(401, "Your Raphael session expired. Reload the page to reconnect.")
+
+    def _read_json(self):
+        if (self.headers.get("Transfer-Encoding") or "").lower() == "chunked":
+            raise _BodyError(400, "Unsupported request encoding.")
+        raw_len = self.headers.get("Content-Length")
+        if raw_len is None:
+            return {}
+        try:
+            length = int(raw_len)
+        except ValueError:
+            raise _BodyError(400, "Bad request length.")
+        if length < 0:
+            raise _BodyError(400, "Bad request length.")
+        if length > MAX_BODY:
+            raise _BodyError(413, "That request is too large.")
+        raw = self.rfile.read(length) if length else b""
+        if not raw.strip():
+            return {}
+        try:
+            data = json.loads(raw.decode("utf-8"))
+        except (ValueError, UnicodeDecodeError):
+            raise _BodyError(400, "That wasn't valid JSON.")
+        if not isinstance(data, dict):
+            raise _BodyError(400, "Expected a JSON object.")
+        return data
+
+    def do_OPTIONS(self):
+        if not self._host_ok() or not self._origin_ok():
+            return self._bad(403, "Local requests only.")
+        self.send_response(204)
+        origin = (self.headers.get("Origin") or "").strip().rstrip("/")
+        if origin:
+            self.send_header("Access-Control-Allow-Origin", origin)
+            self.send_header("Vary", "Origin")
+        self.send_header("Access-Control-Allow-Methods", "GET, POST, OPTIONS")
+        self.send_header("Access-Control-Allow-Headers", "Content-Type, X-Raphael-Token")
+        self.send_header("Access-Control-Max-Age", "600")
+        self.send_header("Content-Length", "0")
+        self.send_header("Cache-Control", "no-store")
+        self.end_headers()
+
+    def do_GET(self):
+        try:
+            if not self._host_ok():
+                return self._bad(403, "Local requests only.")
+            parts = urllib.parse.urlsplit(self.path)
+            path = parts.path
+            if path == "/favicon.ico":
+                return self._send(204, b"", "image/x-icon")
+            if path in ("/", "/index.html"):
+                return self._send(200, self.app.render_index(), "text/html; charset=utf-8")
+            if path in STATIC_FILES:
+                name, ctype = STATIC_FILES[path]
+                try:
+                    data = (self.app.ui_dir / name).read_bytes()
+                except OSError:
+                    return self._bad(404, "That file is missing.")
+                return self._send(200, data, ctype, cache="no-cache")
+            if path.startswith("/api/"):
+                if not self._origin_ok():
+                    return self._bad(403, "Unexpected origin.")
+                if path.rstrip("/") == "/api/version":
+                    return self._json(200, {"ok": True, "version": __version__, "platform": platform_name(), "model": MODEL_NAME})
+                if not self._auth_ok():
+                    return self._unauthorized()
+                return self._get_api(path.rstrip("/"), urllib.parse.parse_qs(parts.query))
+            return self._bad(404, "Not found.")
+        except (BrokenPipeError, ConnectionResetError):
+            pass
+        except Exception:
+            try:
+                self._bad(500, "Something went wrong on Raphael's side.")
+            except Exception:
+                pass
+
+    def do_POST(self):
+        try:
+            if not self._host_ok():
+                return self._bad(403, "Local requests only.")
+            if not self._origin_ok():
+                return self._bad(403, "Unexpected origin.")
+            if (self.headers.get("Transfer-Encoding") or "").lower() == "chunked":
+                raise _BodyError(400, "Unsupported request encoding.")
+            parts = urllib.parse.urlsplit(self.path)
+            path = parts.path.rstrip("/")
+            if not path.startswith("/api/"):
+                return self._bad(404, "Not found.")
+            if not self._auth_ok():
+                return self._unauthorized()
+            if path not in ("/api/state", "/api/settings", "/api/gmail", "/api/gmail/test", "/api/chat",
+                            "/api/confirm", "/api/restore", "/api/reset"):
+                return self._bad(404, "Unknown endpoint.")
+            payload = self._read_json()
+            return self._post_api(path, payload)
+        except _BodyError as e:
+            try:
+                self._bad(e.code, e.message)
+            except Exception:
+                pass
+        except (BrokenPipeError, ConnectionResetError):
+            pass
+        except Exception:
+            try:
+                self._bad(500, "Something went wrong on Raphael's side.")
+            except Exception:
+                pass
+
+    def _get_api(self, path, query):
+        app = self.app
+        if path == "/api/state":
+            return self._json(200, app.state_response())
+        if path == "/api/brain/status":
+            deep = str((query.get("deep") or [""])[0]) == "1"
+            return self._json(200, app.brain.status(deep=deep))
+        if path == "/api/system":
+            try:
+                info = bridge.system_info()
+            except Exception:
+                info = {"ok": False, "error": "I couldn't read the system info just now."}
+            return self._json(200, info)
+        if path == "/api/weather":
+            city = (query.get("city") or [""])[0].strip()
+            if not city:
+                return self._json(200, {"ok": False, "error": "Tell me your home city first."})
+            units = app.store.full()["settings"].get("units", "imperial")
+            try:
+                data = web.get_weather(city, units)
+                return self._json(200, data)
+            except web.WebError as e:
+                return self._json(200, {"ok": False, "error": str(e)})
+            except Exception:
+                return self._json(200, {"ok": False, "error": "I couldn't read the sky just now."})
+        if path == "/api/update":
+            return self._json(200, app.check_update())
+        if path == "/api/backup":
+            return self._json(200, {"ok": True, "backup": app.store.backup()})
+        return self._bad(404, "Unknown endpoint.")
+
+    def _post_api(self, path, payload):
+        app = self.app
+        if path == "/api/state":
+            state = app.store.update_collections(payload)
+            return self._json(200, {"ok": True, "state": state})
+        if path == "/api/settings":
+            clean = {k: v for k, v in payload.items() if k in DEFAULT_SETTINGS and k not in ("gmailEmail", "gmailAppPassword")}
+            state = app.store.update_settings(clean)
+            return self._json(200, {"ok": True, "state": state})
+        if path == "/api/gmail":
+            if payload.get("clear"):
+                return self._json(200, {"ok": True, "state": app.store.set_gmail(clear=True)})
+            email_addr = payload.get("email")
+            password = payload.get("appPassword")
+            if email_addr is None and not password:
+                return self._bad(400, "Add a Gmail address first.")
+            if email_addr is not None:
+                email_addr = str(email_addr).strip()
+                if email_addr and not mail.valid_address(email_addr):
+                    return self._bad(400, "That doesn't look like a valid Gmail address.")
+            state = app.store.set_gmail(email=email_addr, app_password=password if password else None)
+            return self._json(200, {"ok": True, "state": state})
+        if path == "/api/gmail/test":
+            s = app.store.full()["settings"]
+            email_addr = s.get("gmailEmail", "")
+            password = s.get("gmailAppPassword", "")
+            if not email_addr or not password:
+                return self._json(200, {"ok": False, "detail": "Gmail isn't set up yet. Add your address and App Password first."})
+            ok, detail = mail.test_connection(email_addr, password)
+            return self._json(200, {"ok": bool(ok), "detail": detail})
+        if path == "/api/chat":
+            return self._json(200, app.chat(payload))
+        if path == "/api/confirm":
+            pid = payload.get("id")
+            pid = pid if isinstance(pid, str) else None
+            result = app.tools.confirm(pid, payload.get("approve") is True)
+            out = {"ok": bool(result.get("ok", True)), "say": result.get("say") or "Done.", "state": app.store.public()}
+            if result.get("action"):
+                out["action"] = result["action"]
+            if result.get("expired"):
+                out["error"] = "expired"
+            return self._json(200, out)
+        if path == "/api/restore":
+            backup = payload.get("backup")
+            if not isinstance(backup, dict) or not any(k in backup for k in ("settings", "notes", "memory", "schedule", "habits", "journal", "focus", "timers", "chats")):
+                return self._bad(400, "That file doesn't look like a Raphael backup.")
+            try:
+                state = app.store.restore(backup)
+            except ValueError as e:
+                return self._bad(400, str(e))
+            return self._json(200, {"ok": True, "state": state})
+        if path == "/api/reset":
+            if payload.get("confirm") is not True:
+                return self._bad(400, "Confirm the reset first.")
+            return self._json(200, {"ok": True, "state": app.store.reset()})
+        return self._bad(404, "Unknown endpoint.")
+
+
+def main(argv=None):
+    import argparse
+
+    parser = argparse.ArgumentParser(prog="raphael", description="Raphael 2.0 local assistant")
+    parser.add_argument("--port", type=int, default=_default_port(), help="Local port (0 picks a free one)")
+    parser.add_argument("--data-dir", default=None, help="Folder for Raphael's local data")
+    parser.add_argument("--no-browser", action="store_true", help="Do not open the browser automatically")
+    parser.add_argument("--version", action="store_true", help="Print the version and exit")
+    args = parser.parse_args(argv)
+    if args.version:
+        try:
+            if sys.stdout is not None:
+                print("Raphael %s" % __version__)
+        except Exception:
+            pass
+        return 0
+    app = RaphaelApp(data_dir=args.data_dir)
+    app.start(port=args.port, open_browser=not args.no_browser)
+    try:
+        if sys.stdout is not None:
+            if app.existing:
+                print("Raphael is already running at %s" % app.url, flush=True)
+            else:
+                print("Raphael %s is running at %s" % (__version__, app.url), flush=True)
+    except Exception:
+        pass
+    if app.existing:
+        return 0
+    try:
+        app.wait()
+    except KeyboardInterrupt:
+        pass
+    finally:
+        app.stop()
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

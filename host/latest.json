@@ -1,8 +1,8 @@
 {
-  "version": "1.2.0",
-  "notes": "New tabs for Today, Focus, Habits and Journal, each with its own home. A sleeker Memory, Notes and Schedule. A softer Daylight theme and settings split into tabs with their own look. Natural voices that all say the same line, a command palette on Ctrl or Cmd and K, reminders you can snooze, Markdown export, gentle chimes, and a developer lab for testing. Unclear speech is read back or gently questioned, and names like Rafael are understood.",
+  "version": "2.0.0",
+  "notes": "Raphael 2.0 is here: raphLLM 2.0 (hosted upstream with two fallbacks by default, or a local qwen3.5:4b Ollama Modelfile — not trained weights yet), a faster glowing home for your day, living themes, sharper voice, and a calmer, smarter Raphael.",
   "page": "https://github.com/idrxppsycho/Raphael/releases/latest",
-  "mac": "https://github.com/idrxppsycho/Raphael/releases/download/v1.2.0/Raphael.dmg",
-  "win": "https://github.com/idrxppsycho/Raphael/releases/download/v1.2.0/Raphael.exe",
-  "win_setup": "https://github.com/idrxppsycho/Raphael/releases/download/v1.2.0/RaphaelSetup.exe"
+  "mac": "https://github.com/idrxppsycho/Raphael/releases/download/v2.0.0/Raphael.dmg",
+  "win": "https://github.com/idrxppsycho/Raphael/releases/download/v2.0.0/Raphael.exe",
+  "win_setup": "https://github.com/idrxppsycho/Raphael/releases/download/v2.0.0/RaphaelSetup.exe"
 }

@@ -1,137 +1,99 @@
-# Turns Raphael-Windows.ps1 into a normal Windows program: Raphael.exe
-#
-#   powershell -ExecutionPolicy Bypass -File .\packaging\build-windows.ps1 -ModelUrl https://your-server
-#
-# Options:
-#   -Source <file>    use this script instead of finding it next to this folder
-#   -ModelUrl <url>   point the app at your online server before packing it
-#   -Out <folder>     where to put Raphael.exe (default .\dist)
-#   -Version <text>   version number to stamp on the program
-#   -CertPath <file>  sign the exe with this .pfx certificate
-#   -CertPass <text>  the password of the .pfx
-#   -CertThumbprint <hex>  sign with a certificate already in Windows, no .pfx
-#   -NoInstaller     make only Raphael.exe, without the setup program
-#   -Iscc <file>     path to iscc.exe (Inno Setup), if it is not found alone
-#
-# The setup program needs Inno Setup 6: winget install JRSoftware.InnoSetup
-#
-# Without -CertPath the build still works, but Windows shows a warning.
-# Needs internet once, to install the ps2exe module. -ModelUrl also needs
-# Python 3, because tools/prepare-app.py does the edit.
-
 param(
-    [string]$Source = "",
-    [string]$Out = ".\dist",
-    [string]$Version = "1.0.0",
-    [string]$ModelUrl = "",
+    [string]$Version = "2.0.0",
+    [string]$Out = "dist",
     [string]$CertPath = "",
     [string]$CertPass = "",
     [string]$CertThumbprint = "",
-    [string]$Iscc = "",
     [switch]$NoInstaller
 )
 
 $ErrorActionPreference = "Stop"
+$Root = (Resolve-Path (Join-Path $PSScriptRoot "..")).Path
+Set-Location $Root
 
-# Find the app. Both the old and the new file names work.
-if (-not $Source) {
-    foreach ($name in @(
-        "Raphael-Windows.ps1", "canonraph-Windows.ps1",
-        "Raphael-Windows-ready.ps1", "canonraph-Windows-ready.ps1")) {
-        if (Test-Path $name) { $Source = $name; break }
+$VStrip = $Version.TrimStart("v")
+if (-not $VStrip) { $VStrip = "2.0.0" }
+
+$Entry = Join-Path $Root "packaging\raphael_entry.py"
+$UiDir = Join-Path $Root "raphael\ui"
+if (-not (Test-Path $Entry)) { throw "Missing packaging\raphael_entry.py." }
+if (-not (Test-Path $UiDir)) { throw "Missing raphael\ui." }
+
+$OutPath = if ([System.IO.Path]::IsPathRooted($Out)) { $Out } else { Join-Path $Root $Out }
+New-Item -ItemType Directory -Force -Path $OutPath | Out-Null
+
+$PyExe = ""
+$PyPrefix = @()
+$pyLauncher = Get-Command py -ErrorAction SilentlyContinue
+if ($pyLauncher) {
+    & $pyLauncher.Source -3 -c "import sys; sys.exit(0 if sys.version_info[0] == 3 else 1)" 2>$null | Out-Null
+    if ($LASTEXITCODE -eq 0) {
+        $PyExe = $pyLauncher.Source
+        $PyPrefix = @("-3")
     }
 }
-if (-not $Source -or -not (Test-Path $Source)) {
-    throw "I cannot find the app script. Put Raphael-Windows.ps1 (or canonraph-Windows.ps1) in the folder above this script, or pass -Source <path>."
-}
-
-# Keep one absolute folder. Split-Path of a bare file name gives an empty
-# string, and Join-Path then fails when it wants the folder.
-$SourceDir = Split-Path -Parent $Source
-if (-not $SourceDir) { $SourceDir = "." }
-$SourceDir = (Resolve-Path $SourceDir).Path
-
-# Prepare the app before packing it. The screens always change; the address
-# changes only when you give one.
-if (-not (Get-Command python -ErrorAction SilentlyContinue)) {
-    throw "Python 3 is needed to prepare the app. Install it from https://www.python.org/downloads/ , or run tools/prepare-app.py on another computer and pass -Source <the -ready file>."
-}
-# A build with no address would ship an app pointed at localhost, which answers
-# nobody. Use the address this PC used before, then the known server.
-if (-not $ModelUrl) {
-    $saved = Get-ChildItem -Path $SourceDir -Filter "*-ready.ps1" -ErrorAction SilentlyContinue | Select-Object -First 1
-    if ($saved) {
-        $line = Select-String -Path $saved.FullName -Pattern "backend: '[a-z]*', model: '[^']*', url: '([^']*)'" | Select-Object -First 1
-        if ($line -and $line.Matches[0].Groups[1].Value -match '^https?://') {
-            $ModelUrl = $line.Matches[0].Groups[1].Value
-        }
+if (-not $PyExe) {
+    $pyCmd = Get-Command python -ErrorAction SilentlyContinue
+    if ($pyCmd) {
+        & $pyCmd.Source -c "import sys; sys.exit(0 if sys.version_info[0] == 3 else 1)" 2>$null | Out-Null
+        if ($LASTEXITCODE -eq 0) { $PyExe = $pyCmd.Source }
     }
-    if (-not $ModelUrl) {
-        $ModelUrl = if ($env:RAPHAEL_URL) { $env:RAPHAEL_URL } else { "https://raphael-host.onrender.com" }
-    }
-    Write-Host "No -ModelUrl given. Using $ModelUrl"
 }
-Write-Host "Preparing the app for $ModelUrl ..."
-$prepared = python tools/prepare-app.py $Source --url $ModelUrl --version $Version --print-output
-if ($LASTEXITCODE -ne 0) { throw "prepare-app.py failed. The app was not built." }
-$Source = "$prepared".Trim()
-if (-not (Test-Path $Source)) { throw "prepare-app.py did not produce a file. The app was not built." }
-$SourcePath = (Resolve-Path $Source).Path
-Write-Host "Prepared: $SourcePath"
-
-# Never ship a program that still looks for a model on the local machine.
-if ((Get-Content -Raw $SourcePath) -match "(?m)^[ \t]*backend: '[a-z]+', model: '[^']*', url: 'http://localhost") {
-    Write-Warning ""
-    Write-Warning "This app still points at a local server (localhost:11434): $SourcePath"
-    Write-Warning "Users get no answer until they type an address in Settings. Build again with:"
-    Write-Warning "  -ModelUrl https://your-server"
-    Write-Warning ""
+if (-not $PyExe) {
+    throw "Python 3 is needed to build Raphael. Install it from https://www.python.org/downloads/."
 }
 
-New-Item -ItemType Directory -Force -Path $Out | Out-Null
-
-# ps2exe packs the script and PowerShell into one .exe.
-if (-not (Get-Module -ListAvailable -Name ps2exe)) {
-    Write-Host "Installing ps2exe (once)..."
-    # These two lines stop PowerShell from asking questions in the middle.
-    if (-not (Get-PackageProvider -Name NuGet -ErrorAction SilentlyContinue)) {
-        Install-PackageProvider -Name NuGet -Scope CurrentUser -Force | Out-Null
-    }
-    if ((Get-PSRepository -Name PSGallery).InstallationPolicy -ne "Trusted") {
-        Set-PSRepository -Name PSGallery -InstallationPolicy Trusted
-    }
-    Install-Module ps2exe -Scope CurrentUser -Force -AllowClobber
+$Venv = Join-Path $Root ".build-venv-win"
+$VenvPy = Join-Path $Venv "Scripts\python.exe"
+if (-not (Test-Path $VenvPy)) {
+    Write-Host "Making a private build folder (once)..."
+    & $PyExe @PyPrefix -m venv $Venv
+    if ($LASTEXITCODE -ne 0) { throw "Could not create the build venv." }
 }
-Import-Module ps2exe
+Write-Host "Installing PyInstaller..."
+& $VenvPy -m pip install --quiet --upgrade pip pyinstaller
+if ($LASTEXITCODE -ne 0) { throw "Could not install PyInstaller." }
 
-$exe = Join-Path $Out "Raphael.exe"
-$opts = @{
-    inputFile   = $SourcePath
-    outputFile  = $exe
-    title       = "Raphael"
-    product     = "Raphael"
-    version     = $Version
-    description = "Raphael - your AI assistant"
-    # Keep the console. It shows setup progress and any error the user must see.
+$exe = Join-Path $OutPath "Raphael.exe"
+$setup = Join-Path $OutPath "RaphaelSetup.exe"
+$buildDir = Join-Path $Root "build"
+New-Item -ItemType Directory -Force -Path $buildDir | Out-Null
+Remove-Item -Force $exe -ErrorAction SilentlyContinue
+Remove-Item -Force $setup -ErrorAction SilentlyContinue
+
+$PyArgs = @(
+    "-m", "PyInstaller",
+    "--noconfirm", "--clean", "--onefile", "--windowed",
+    "--name", "Raphael",
+    "--distpath", $OutPath,
+    "--workpath", $buildDir,
+    "--specpath", $buildDir,
+    "--paths", $Root,
+    "--collect-submodules", "raphael",
+    "--add-data", "$UiDir;raphael\ui"
+)
+$modelsDir = Join-Path $Root "models"
+if (Test-Path $modelsDir) {
+    $PyArgs += @("--add-data", "$modelsDir;models")
 }
-
-$icon = Join-Path $SourceDir "Raphael.ico"
+$icon = Join-Path $Root "Raphael.ico"
 if (Test-Path $icon) {
-    $opts.iconFile = (Resolve-Path $icon).Path
+    $PyArgs += @("--icon", $icon)
 } else {
-    Write-Host "No Raphael.ico next to the script, so the app gets the default icon."
+    Write-Warning "Raphael.ico is missing; the app gets a default icon."
 }
+$PyArgs += $Entry
 
-Invoke-ps2exe @opts
+Write-Host "Building Raphael.exe ..."
+& $VenvPy @PyArgs
+if ($LASTEXITCODE -ne 0) { throw "PyInstaller failed." }
+if (-not (Test-Path $exe)) { throw "The build did not produce $exe." }
 
-if (-not (Test-Path $exe)) { throw "The build did not produce $exe" }
-# Inno Setup compiles from a temp folder, so a relative path would point there.
-$exePath = (Resolve-Path $exe).Path
-
-# Sign the program, so Windows shows your name and not "unknown publisher".
 $signed = $false
 if ($CertPath -or $CertThumbprint) {
-    $signtool = (Get-Command signtool.exe -ErrorAction SilentlyContinue).Source
+    $signtool = $null
+    $found = Get-Command signtool.exe -ErrorAction SilentlyContinue
+    if ($found) { $signtool = $found.Source }
     if (-not $signtool) {
         $kits = Join-Path ${env:ProgramFiles(x86)} "Windows Kits\10\bin"
         if (Test-Path $kits) {
@@ -142,96 +104,87 @@ if ($CertPath -or $CertThumbprint) {
         }
     }
     if (-not $signtool) {
-        throw "signtool.exe was not found. Install the Windows SDK, or sign the exe on the machine that has the certificate."
+        throw "signtool.exe was not found. Install the Windows SDK, or sign on the computer that has the certificate."
     }
     $signArgs = @("sign", "/fd", "SHA256", "/td", "SHA256", "/tr", "http://timestamp.digicert.com")
     if ($CertThumbprint) {
         $signArgs += @("/sha1", $CertThumbprint)
     } else {
-        if (-not (Test-Path $CertPath)) { throw "No certificate at $CertPath" }
-        $signArgs += @("/f", $CertPath)
+        if (-not (Test-Path $CertPath)) { throw "No certificate at $CertPath." }
+        $signArgs += @("/f", (Resolve-Path $CertPath).Path)
         if ($CertPass) { $signArgs += @("/p", $CertPass) }
     }
     $signArgs += $exe
-    Write-Host "Signing $exe ..."
     & $signtool @signArgs
-    if ($LASTEXITCODE -ne 0) { throw "Signing failed. Check the certificate, its password, or the thumbprint." }
+    if ($LASTEXITCODE -ne 0) { throw "Signing failed." }
     & $signtool verify /pa $exe
     if ($LASTEXITCODE -ne 0) { throw "The signature did not verify." }
     $signed = $true
 }
 
 $size = [math]::Round((Get-Item $exe).Length / 1MB, 1)
-Write-Host ""
 Write-Host "Done: $exe ($size MB)"
 if ($signed) {
-    Write-Host "Signed. Windows shows your publisher name."
+    Write-Host "Signed: Windows shows your publisher name."
 } else {
-    Write-Host "Not signed. Windows warns about an unknown publisher: More info -> Run anyway."
-    Write-Host "To sign it, add: -CertPath C:\path\cert.pfx -CertPass <password>"
-    Write-Host "or: -CertThumbprint <thumbprint of a certificate installed in Windows>"
+    Write-Host "Not signed: Windows shows an unknown publisher (More info -> Run anyway)."
 }
 
-# One setup file for a friend: Start Menu entry, desktop icon, and Uninstall in
-# Apps and features. It needs Inno Setup 6, a free program for building installers.
 if (-not $NoInstaller) {
-    if (-not $Iscc) {
-        $found = Get-Command iscc.exe -ErrorAction SilentlyContinue
-        if ($found) { $Iscc = $found.Source }
-    }
-    if (-not $Iscc) {
+    $iscc = $null
+    $found = Get-Command iscc.exe -ErrorAction SilentlyContinue
+    if ($found) { $iscc = $found.Source }
+    if (-not $iscc) {
         foreach ($p in @(
+            (Join-Path ${env:ProgramFiles(x86)} "Inno Setup 7\ISCC.exe"),
             (Join-Path ${env:ProgramFiles(x86)} "Inno Setup 6\ISCC.exe"),
+            (Join-Path $env:ProgramFiles "Inno Setup 7\ISCC.exe"),
             (Join-Path $env:ProgramFiles "Inno Setup 6\ISCC.exe"),
-            (Join-Path $env:LOCALAPPDATA "Programs\Inno Setup 6\ISCC.exe"))) {
-            if ($p -and (Test-Path $p)) { $Iscc = $p; break }
+            (Join-Path $env:LOCALAPPDATA "Programs\Inno Setup 7\ISCC.exe"),
+            (Join-Path $env:LOCALAPPDATA "Programs\Inno Setup 6\ISCC.exe")
+        )) {
+            if ($p -and (Test-Path $p)) { $iscc = $p; break }
         }
     }
-    if (-not $Iscc) {
-        Write-Warning "Inno Setup 6 was not found, so no setup file was made."
-        Write-Warning "Install it once, then build again:"
-        Write-Warning "  winget install JRSoftware.InnoSetup"
+    if (-not $iscc) {
+        Write-Warning "Inno Setup 6 was not found, so no setup file was made. Install it with: winget install JRSoftware.InnoSetup"
     } else {
-        Write-Host "Making the setup file ..."
+        $iss = Join-Path $PSScriptRoot "windows-installer.iss"
+        if (-not (Test-Path $iss)) { throw "Missing packaging\windows-installer.iss." }
         $work = Join-Path ([System.IO.Path]::GetTempPath()) ("raphael-iss-" + [guid]::NewGuid().ToString("N"))
         New-Item -ItemType Directory -Force -Path $work | Out-Null
         try {
-            $script = Join-Path $PSScriptRoot "windows-installer.iss"
-            if (-not (Test-Path $script)) { throw "windows-installer.iss is missing from packaging\" }
-            $text = Get-Content -Raw $script
-            $text = $text.Replace('#define AppVersion "1.0.0"', "#define AppVersion `"$Version`"")
-            $text = $text.Replace('#define SourcePath "Raphael.exe"', "#define SourcePath `"$exePath`"")
-            $outDir = (Resolve-Path $Out).Path
-            $text = $text.Replace("OutputDir=.", "OutputDir=$outDir")
-            $icon = Join-Path $SourceDir "Raphael.ico"
+            $text = Get-Content -Raw $iss
+            $text = $text.Replace('#define AppVersion "2.0.0"', "#define AppVersion `"$VStrip`"")
+            $text = $text.Replace('#define SourcePath "dist\Raphael.exe"', "#define SourcePath `"$exe`"")
+            $text = $text.Replace("OutputDir=.", "OutputDir=$OutPath")
             if (Test-Path $icon) {
                 $text = $text.Replace('#define SourceIcon "Raphael.ico"', "#define SourceIcon `"$icon`"")
             } else {
-                # No picture: drop the line, so Inno does not look for a missing file.
                 $text = $text -replace '(?m)^SetupIconFile=.*\r?\n', ''
             }
             $filled = Join-Path $work "installer.iss"
             Set-Content -Path $filled -Value $text -Encoding UTF8
-            & $Iscc "/Q" $filled
+            & $iscc "/Q" $filled
             if ($LASTEXITCODE -ne 0) {
                 Write-Warning "The setup file was not made. Read the Inno Setup lines above."
+            } elseif (-not (Test-Path $setup)) {
+                Write-Warning "Inno Setup ran but made no RaphaelSetup.exe."
             } else {
-                $setup = Join-Path $Out "RaphaelSetup.exe"
-                if (Test-Path $setup) {
-                    # Sign the setup file too, so Windows trusts the program that installs.
-                    if ($CertPath -or $CertThumbprint) {
-                        $signArgs = @("sign", "/fd", "SHA256", "/td", "SHA256", "/tr", "http://timestamp.digicert.com")
-                        if ($CertThumbprint) { $signArgs += @("/sha1", $CertThumbprint) }
-                        else { $signArgs += @("/f", $CertPath); if ($CertPass) { $signArgs += @("/p", $CertPass) } }
-                        $signArgs += $setup
-                        & $signtool @signArgs
+                if ($CertPath -or $CertThumbprint) {
+                    $setupArgs = @("sign", "/fd", "SHA256", "/td", "SHA256", "/tr", "http://timestamp.digicert.com")
+                    if ($CertThumbprint) {
+                        $setupArgs += @("/sha1", $CertThumbprint)
+                    } else {
+                        $setupArgs += @("/f", (Resolve-Path $CertPath).Path)
+                        if ($CertPass) { $setupArgs += @("/p", $CertPass) }
                     }
-                    $s = [math]::Round((Get-Item $setup).Length / 1MB, 1)
-                    Write-Host "Done: $setup ($s MB)"
-                    Write-Host "Send this one file. It installs Raphael, adds the Start Menu entry, and can be removed in Apps and features."
-                } else {
-                    Write-Warning "Inno Setup ran but made no RaphaelSetup.exe."
+                    $setupArgs += $setup
+                    & $signtool @setupArgs
+                    if ($LASTEXITCODE -ne 0) { throw "Signing the setup file failed." }
                 }
+                $ssize = [math]::Round((Get-Item $setup).Length / 1MB, 1)
+                Write-Host "Done: $setup ($ssize MB)"
             }
         } finally {
             Remove-Item -Recurse -Force $work -ErrorAction SilentlyContinue
@@ -239,5 +192,4 @@ if (-not $NoInstaller) {
     }
 }
 
-# A missing setup file is a warning, not a failed build: the .exe is still made.
 exit 0

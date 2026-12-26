@@ -2,15 +2,19 @@
 dist/
 build/
 .build-venv/
+.build-venv-win/
+*.spec
 __pycache__/
 *.pyc
+*.pyo
 
-# prepared app copies
-*-ready.py
-*-ready.ps1
+# local data and research
+*.iconset/
+.raphael/
 
 # secrets
 .env
+.env.*
 
 # editor and system files
 .DS_Store

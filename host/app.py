@@ -1,24 +1,5 @@
 #!/usr/bin/env python3
-"""
-Raphael model gateway.
-
-The Raphael app talks to an Ollama server on the local machine. This small
-server does the same job, but it answers with a hosted model, so nobody has to
-install Ollama or download a 1.6 GB model.
-
-It speaks the parts of the Ollama API that the app uses:
-
-    GET  /api/version   the app checks that the model server is alive
-    GET  /api/tags      the app checks that the model is installed
-    POST /api/pull      the app asks for the model (always "success" here)
-    POST /api/chat      the real work
-
-Start it:
-
-    UPSTREAM_KEY=sk-... python3 app.py
-
-Only Python 3.9+ is needed. There is nothing to install.
-"""
+"""raphLLM gateway: one identity, a hosted primary, and two fallbacks. Standard-library Python only."""
 
 import json
 import os
@@ -29,198 +10,65 @@ import urllib.request
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import urlparse
 
-try:                       # when this file is imported as part of a package
+try:
     from .page import render as render_page
-except (ImportError, SyntaxError):   # when it is run as a plain script
+except (ImportError, SyntaxError):
     try:
         from page import render as render_page
-    except (ImportError, SyntaxError):   # page.py missing or half sent
-        def render_page(model="", **_):
-            """A plain page, so a missing page.py cannot stop the server."""
-            esc = (str(model).replace("&", "&amp;").replace("<", "&lt;")
-                   .replace(">", "&gt;").replace('"', "&quot;"))
-            return (
-                "<!doctype html><html lang='en'><meta charset='utf-8'>"
-                "<meta name='viewport' content='width=device-width, initial-scale=1'>"
-                "<title>Raphael</title>"
-                "<body style='margin:0;padding:2.5rem;background:#03070d;color:#f8f0dc;"
-                "font:16px/1.6 system-ui,sans-serif'>"
-                "<h1 style='font-weight:500;letter-spacing:.18em;text-transform:uppercase;"
-                "font-size:15px;color:#f0c860'>Raphael is awake</h1>"
-                "<p>The model answers on <code>%s</code>.</p>"
-                "<p>The status page file <code>host/page.py</code> did not reach the"
-                " server, or could not be read. This is the plain page. Chat still"
-                " works.</p>"
-                "</body></html>" % esc
-            )
+    except (ImportError, SyntaxError):
+        def render_page(model="", engine="", provider="", key_set=False, uptime=0,
+                        url="", api="", version="", fallbacks=None):
+            return "<!doctype html><title>raphLLM</title><p>%s</p>" % (model or engine)
 
-# ------------------------------------------------------------------ settings
-# Base address of an OpenAI-style provider. Any of these work.
 UPSTREAM_URL = os.environ.get("UPSTREAM_URL", "https://openrouter.ai/api/v1").rstrip("/")
 UPSTREAM_KEY = (os.environ.get("UPSTREAM_KEY") or os.environ.get("OPENROUTER_API_KEY") or "").strip()
-UPSTREAM_MODEL = os.environ.get("UPSTREAM_MODEL", "").strip()
-
-# Free models are busy at times. Try the next one when the first is rate-limited
-# or full, so the app still gets an answer. UPSTREAM_MODEL, when set, wins.
-UPSTREAM_MODELS = [x.strip() for x in os.environ.get(
-    "UPSTREAM_MODELS",
-    "z-ai/glm-5.3:free,meta/muse-ember-1.1:free,google/gemma-4-31b-it:free,nvidia/nemotron-3.5-super-vl:free",
-).split(",") if x.strip()]
-if UPSTREAM_MODEL:
-    UPSTREAM_MODELS = [UPSTREAM_MODEL]
+UPSTREAM_MODEL = os.environ.get("UPSTREAM_MODEL", "z-ai/glm-5.3:free").strip() or "z-ai/glm-5.3:free"
+DEFAULT_FALLBACKS = ("google/gemma-4-31b-it:free", "prime-intellect/intellect-4:free")
+if "UPSTREAM_FALLBACKS" in os.environ:
+    _fallback_list = [part.strip() for part in os.environ.get("UPSTREAM_FALLBACKS", "").split(",") if part.strip()]
 else:
-    UPSTREAM_MODEL = UPSTREAM_MODELS[0]
+    _fallback_list = list(DEFAULT_FALLBACKS)
+UPSTREAM_FALLBACKS = [name for name in dict.fromkeys(_fallback_list) if name != UPSTREAM_MODEL]
+UPSTREAM_MODELS = [UPSTREAM_MODEL] + UPSTREAM_FALLBACKS
+ADVERTISE_MODEL = os.environ.get("ADVERTISE_MODEL", "raphllm:2.0").strip() or "raphllm:2.0"
 
-# The name the app asks for and sees. It is the real model, without the provider
-# part. The gateway maps it to UPSTREAM_MODEL.
-ADVERTISE_MODEL = os.environ.get("ADVERTISE_MODEL", "glm-5.3").strip()
-# Older apps ask for these names. Keep them on the list, so an old app still
-# finds a model and does not pull one on every start. The first is from the
-# local Ollama fallback, the second from version 1.0.3.
-MODEL_ALIASES = [x.strip() for x in os.environ.get("MODEL_ALIASES", "gemma2:2b,deepseek-v4.1-flash-1214").split(",") if x.strip()]
-
-# 0 means no cap on the answer length.
 try:
     MAX_TOKENS = max(0, int(os.environ.get("MAX_TOKENS", "0")))
 except ValueError:
     MAX_TOKENS = 0
+try:
+    UPSTREAM_TIMEOUT = max(1.0, float(os.environ.get("UPSTREAM_TIMEOUT", "15")))
+except ValueError:
+    UPSTREAM_TIMEOUT = 15.0
+try:
+    PORT = int(os.environ.get("PORT", "8080"))
+except ValueError:
+    PORT = 8080
+
 JSON_MODE = os.environ.get("JSON_MODE", "1").strip().lower() not in ("0", "false", "no", "off")
 ALLOWED_ORIGINS = os.environ.get("ALLOWED_ORIGINS", "*").strip()
-UPSTREAM_TIMEOUT = float(os.environ.get("UPSTREAM_TIMEOUT", "100"))
-PORT = int(os.environ.get("PORT", "8080"))
-
-VERSION = "raphael-host 1.2"
+VERSION = "raphael-host 2.0"
 STARTED = time.time()
+RELEASE_PAGE = "https://github.com/idrxppsycho/Raphael/releases/latest"
 
 
 class GatewayError(Exception):
-    """An error that is safe to show in the app."""
-
-    def __init__(self, status, message, fatal=False):
+    def __init__(self, status, message, retryable=False):
         super().__init__(message)
         self.status = status
         self.message = message
-        self.fatal = fatal
-
-
-# ------------------------------------------------------------------ upstream
-def _ask_model(model, payload):
-    """Ask one model for one answer. Returns (text, finish reason). Retries
-    once without JSON mode when the model rejects it."""
-    want_json = "response_format" in payload
-    for attempt in (1, 2):
-        body = dict(payload)
-        body["model"] = model
-        if attempt == 2:
-            body.pop("response_format", None)
-        req = urllib.request.Request(
-            UPSTREAM_URL + "/chat/completions",
-            data=json.dumps(body).encode("utf-8"),
-            method="POST",
-            headers={
-                "Content-Type": "application/json",
-                "Accept": "application/json",
-                "Authorization": "Bearer " + UPSTREAM_KEY,
-                "User-Agent": "raphael-host/1.2",
-            },
-        )
-        try:
-            resp = urllib.request.urlopen(req, timeout=UPSTREAM_TIMEOUT)
-        except urllib.error.HTTPError as e:
-            raw = ""
-            try:
-                raw = e.read().decode("utf-8", "replace")
-            except Exception:
-                pass
-            # Some models do not accept response_format. Ask again without it.
-            if (e.code == 400 and want_json and attempt == 1
-                    and "response_format" in raw.lower()):
-                continue
-            raise GatewayError(502, _explain(e.code, raw),
-                               fatal=e.code in (401, 403))
-        except urllib.error.URLError as e:
-            raise GatewayError(504, "I cannot reach the model service. Check UPSTREAM_URL. (%s)" % e.reason,
-                               fatal=True)
-        except (TimeoutError, OSError):
-            raise GatewayError(504, "The model service did not answer in time. Try again.", fatal=True)
-        try:
-            data = json.loads(resp.read().decode("utf-8", "replace") or "{}")
-        except ValueError:
-            raise GatewayError(502, "The model service sent an answer that could not be read.")
-        choices = data.get("choices") or []
-        if not choices:
-            raise GatewayError(502, "The model service sent an empty answer.")
-        msg = choices[0].get("message") or {}
-        content = msg.get("content") or ""
-        if not isinstance(content, str):
-            content = str(content)
-        if not content.strip():
-            raise GatewayError(502, "The model returned no text.")
-        if want_json:
-            try:
-                json.loads(content)
-            except ValueError:
-                raise GatewayError(502, "The model did not send valid JSON.")
-        return content, choices[0].get("finish_reason") or "stop"
-    raise GatewayError(502, "The model service refused the request.")
-
-
-def _post_upstream(payload):
-    """Try each model in turn until one sends a usable answer.
-    Returns (text, finish reason, model used)."""
-    last = None
-    for model in UPSTREAM_MODELS:
-        try:
-            content, finish = _ask_model(model, payload)
-            return content, finish, model
-        except GatewayError as e:
-            if e.fatal:
-                raise
-            last = e
-    raise last or GatewayError(502, "The model service refused the request.")
-
-
-def _explain(code, raw):
-    detail = ""
-    try:
-        j = json.loads(raw)
-        err = j.get("error")
-        detail = err.get("message", "") if isinstance(err, dict) else str(err or "")
-    except Exception:
-        detail = raw
-    detail = " ".join(str(detail).split())[:200]
-    if code in (401, 403):
-        return "The model key on the server is wrong or has no access. Check UPSTREAM_KEY."
-    if code == 402:
-        return "The model account has no credit left. Add credit, then try again."
-    if code == 404:
-        return "The model service does not know that model. Check UPSTREAM_MODEL."
-    if code == 429:
-        return "The model service is busy or over its limit. Try again in a moment."
-    if code >= 500:
-        return "The model service had a problem. Try again in a moment."
-    return "The model service refused the request" + (": " + detail if detail else ".")
-
-
-# ------------------------------------------------------------------ helpers
-def _ollama_message(content):
-    return {
-        "model": ADVERTISE_MODEL,
-        "created_at": time.strftime("%Y-%m-%dT%H:%M:%S.000Z", time.gmtime()),
-        "message": {"role": "assistant", "content": content},
-        "done": True,
-    }
+        self.retryable = retryable
 
 
 def _clean_messages(raw):
     out = []
-    for m in raw or []:
-        if not isinstance(m, dict):
+    for item in raw or []:
+        if not isinstance(item, dict):
             continue
-        role = m.get("role")
+        role = item.get("role")
         if role not in ("system", "user", "assistant"):
             role = "user"
-        content = m.get("content")
+        content = item.get("content")
         if not isinstance(content, str):
             content = json.dumps(content, ensure_ascii=False) if content else ""
         if content.strip():
@@ -229,7 +77,6 @@ def _clean_messages(raw):
 
 
 def _to_openai(body):
-    """Turn an Ollama /api/chat body into an OpenAI chat body."""
     messages = _clean_messages(body.get("messages"))
     if not messages:
         raise GatewayError(400, "The request had no messages.")
@@ -251,65 +98,163 @@ def _to_openai(body):
     return payload
 
 
-# ------------------------------------------------------------------ server
+def _explain(code, raw):
+    detail = ""
+    try:
+        data = json.loads(raw)
+        err = data.get("error")
+        detail = err.get("message", "") if isinstance(err, dict) else str(err or "")
+    except Exception:
+        detail = raw
+    detail = " ".join(str(detail).split())[:200]
+    if code in (401, 403):
+        return "The model key on the server is wrong or has no access. Check UPSTREAM_KEY."
+    if code == 402:
+        return "The model account has no credit left. Add credit, then try again."
+    if code == 404:
+        return "The model service does not know that model. Check UPSTREAM_MODEL or UPSTREAM_FALLBACKS."
+    if code == 429:
+        return "The model service is busy or over its limit. Try again in a moment."
+    if code >= 500:
+        return "The model service had a problem. Try again in a moment."
+    return "The model service refused the request" + (": " + detail if detail else ".")
+
+
+def _ask_one(model, payload):
+    want_json = "response_format" in payload
+    for attempt in (1, 2):
+        body = dict(payload)
+        body["model"] = model
+        if attempt == 2:
+            body.pop("response_format", None)
+        req = urllib.request.Request(
+            UPSTREAM_URL + "/chat/completions",
+            data=json.dumps(body).encode("utf-8"),
+            method="POST",
+            headers={
+                "Content-Type": "application/json",
+                "Accept": "application/json",
+                "Authorization": "Bearer " + UPSTREAM_KEY,
+                "User-Agent": "raphael-host/2.0",
+            },
+        )
+        try:
+            with urllib.request.urlopen(req, timeout=UPSTREAM_TIMEOUT) as resp:
+                raw = resp.read().decode("utf-8", "replace")
+        except urllib.error.HTTPError as exc:
+            detail = ""
+            try:
+                detail = exc.read().decode("utf-8", "replace")
+            except Exception:
+                pass
+            if (exc.code == 400 and want_json and attempt == 1
+                    and "response_format" in detail.lower()):
+                continue
+            retryable = exc.code not in (401, 402, 403)
+            raise GatewayError(502, _explain(exc.code, detail), retryable=retryable)
+        except urllib.error.URLError as exc:
+            raise GatewayError(504, "I cannot reach the model service. Check UPSTREAM_URL. (%s)" % exc.reason, retryable=True)
+        except (TimeoutError, OSError):
+            raise GatewayError(504, "The model service did not answer in time. Try again.", retryable=True)
+        try:
+            data = json.loads(raw or "{}")
+        except ValueError:
+            raise GatewayError(502, "The model service sent an answer that could not be read.", retryable=True)
+        choices = data.get("choices") or []
+        if not choices:
+            raise GatewayError(502, "The model service sent an empty answer.", retryable=True)
+        first = choices[0] if isinstance(choices[0], dict) else {}
+        message = first.get("message") if isinstance(first.get("message"), dict) else {}
+        content = message.get("content")
+        if content is None:
+            content = ""
+        if not isinstance(content, str):
+            content = str(content)
+        if not content.strip():
+            raise GatewayError(502, "The model returned no text.", retryable=True)
+        if want_json:
+            try:
+                json.loads(content)
+            except ValueError:
+                raise GatewayError(502, "The model did not send valid JSON.", retryable=True)
+        return content, first.get("finish_reason") or "stop"
+    raise GatewayError(502, "The model service refused the request.")
+
+
+def _ask_upstream(payload):
+    last = None
+    tried = 0
+    for model in UPSTREAM_MODELS:
+        tried += 1
+        try:
+            return _ask_one(model, payload)
+        except GatewayError as exc:
+            last = exc
+            if not exc.retryable:
+                raise
+    if tried > 1:
+        raise GatewayError(last.status, "%s (tried all %d raphLLM engines)." % (last.message, tried))
+    raise last
+
+
+def _model_names():
+    names = [ADVERTISE_MODEL]
+    if ":" not in ADVERTISE_MODEL:
+        names.append(ADVERTISE_MODEL + ":latest")
+    names.extend(["raphllm", "raphllm:latest", "glm-5.3", "glm-5.3:latest"])
+    return list(dict.fromkeys(names))
+
+
 class Handler(BaseHTTPRequestHandler):
-    server_version = "RaphaelHost/1.2"
+    server_version = "RaphaelHost/2.0"
     protocol_version = "HTTP/1.0"
 
-    # ---- plumbing
     def _cors(self):
         origin = self.headers.get("Origin") or ""
         if ALLOWED_ORIGINS == "*":
             self.send_header("Access-Control-Allow-Origin", "*")
-        elif origin and origin in [o.strip() for o in ALLOWED_ORIGINS.split(",")]:
+            return
+        allowed = [item.strip() for item in ALLOWED_ORIGINS.split(",") if item.strip()]
+        if origin and origin in allowed:
             self.send_header("Access-Control-Allow-Origin", origin)
             self.send_header("Vary", "Origin")
-        self.send_header("Access-Control-Allow-Methods", "GET, POST, OPTIONS")
-        self.send_header("Access-Control-Allow-Headers", "Content-Type, Authorization")
-        self.send_header("Access-Control-Max-Age", "86400")
+
+    def _send(self, code, raw, content_type):
+        self.send_response(code)
+        self.send_header("Content-Type", content_type)
+        self.send_header("Content-Length", str(len(raw)))
+        self.send_header("Cache-Control", "no-store")
+        self.send_header("X-Content-Type-Options", "nosniff")
+        self.send_header("Referrer-Policy", "no-referrer")
+        self._cors()
+        self.end_headers()
+        if raw:
+            self.wfile.write(raw)
 
     def _json(self, code, obj):
         raw = json.dumps(obj, ensure_ascii=False).encode("utf-8")
-        self.send_response(code)
-        self.send_header("Content-Type", "application/json; charset=utf-8")
-        self.send_header("Content-Length", str(len(raw)))
-        self.send_header("Cache-Control", "no-store")
-        self._cors()
-        self.end_headers()
-        self.wfile.write(raw)
+        self._send(code, raw, "application/json; charset=utf-8")
 
     def _html(self, code, text):
-        raw = text.encode("utf-8")
-        self.send_response(code)
-        self.send_header("Content-Type", "text/html; charset=utf-8")
-        self.send_header("Content-Length", str(len(raw)))
-        self.send_header("Cache-Control", "no-store")
-        self._cors()
-        self.end_headers()
-        self.wfile.write(raw)
+        self._send(code, text.encode("utf-8"), "text/html; charset=utf-8")
 
-    def _stream_open(self):
-        self.send_response(200)
-        self.send_header("Content-Type", "application/x-ndjson")
-        self.send_header("Cache-Control", "no-store")
-        self._cors()
-        self.end_headers()
+    def _error(self, exc):
+        self._json(exc.status, {"error": {"message": exc.message}})
 
     def _body(self):
         try:
-            n = int(self.headers.get("Content-Length") or 0)
+            length = int(self.headers.get("Content-Length") or 0)
         except ValueError:
-            n = 0
-        if n <= 0:
+            length = 0
+        if length <= 0:
             return {}
-        if n > 2_000_000:
-            # Read and drop what is left, so the client gets this answer and not a reset.
+        if length > 2_000_000:
             try:
-                self.rfile.read(min(n, 8_000_000))
+                self.rfile.read(min(length, 8_000_000))
             except Exception:
                 pass
             raise GatewayError(413, "The request is too large.")
-        raw = self.rfile.read(n)
+        raw = self.rfile.read(length)
         try:
             body = json.loads(raw or b"{}")
         except ValueError:
@@ -322,30 +267,33 @@ class Handler(BaseHTTPRequestHandler):
         sys.stderr.write("%s %s\n" % (time.strftime("%H:%M:%S"), fmt % args))
 
     @staticmethod
-    def _route(path):
-        """Accept /api/chat and also /<secret>/api/chat, so one hard-to-guess
-        address can act as the password."""
-        p = urlparse(path).path.rstrip("/")
-        # /update.json is not an API path: it takes the secret prefix, not /api.
+    def _split(path):
+        p = urlparse(path).path.rstrip("/") or "/"
         if p == "/update.json" or (p.endswith("/update.json") and "/api" not in p):
-            return "/update.json"
+            prefix = p[:-len("/update.json")]
+            return "/update.json", prefix.rstrip("/")
         for name in ("/api/version", "/api/tags", "/api/chat", "/api/pull", "/healthz"):
-            if p == name or p.endswith(name):
-                return name
-        return "/" if p in ("", "/") else p
+            if p == name:
+                return name, ""
+            if p.endswith(name):
+                prefix = p[:-len(name)]
+                if prefix and "/api" not in prefix:
+                    return name, prefix.rstrip("/")
+        if p == "/":
+            return "/", ""
+        if "/api" in p or "." in p.rsplit("/", 1)[-1]:
+            return p, ""
+        return "/", p
 
     def _status_page(self, prefix=""):
-        """Build the page for this address. prefix is the secret part, if used,
-        so the address we hand back is the one the app must use."""
         host = self.headers.get("Host") or "127.0.0.1:%d" % PORT
         proto = (self.headers.get("X-Forwarded-Proto") or "").split(",")[0].strip().lower()
         if proto not in ("http", "https"):
             proto = "http"
         return render_page(
-            model=UPSTREAM_MODEL,
-            backups=", ".join(m.split("/")[-1].replace(":free", "")
-                             for m in UPSTREAM_MODELS[1:]) or "none",
-            advertise=ADVERTISE_MODEL,
+            model=ADVERTISE_MODEL,
+            engine=UPSTREAM_MODEL,
+            fallbacks=UPSTREAM_FALLBACKS,
             provider=urlparse(UPSTREAM_URL).netloc or UPSTREAM_URL,
             key_set=bool(UPSTREAM_KEY),
             uptime=time.time() - STARTED,
@@ -354,95 +302,93 @@ class Handler(BaseHTTPRequestHandler):
             version=VERSION,
         )
 
-    @staticmethod
-    def _is_page(path):
-        """Any plain path is the page. /api/... and files like /favicon.ico are not."""
-        if path in ("", "/"):
-            return True
-        if "/api" in path:
-            return False
-        return "." not in path.rsplit("/", 1)[-1]
+    def _update_json(self):
+        here = os.path.dirname(os.path.abspath(__file__))
+        try:
+            with open(os.path.join(here, "latest.json"), "r", encoding="utf-8") as handle:
+                return self._json(200, json.load(handle))
+        except (OSError, ValueError):
+            return self._json(404, {"error": {"message": "No update file yet."}})
 
-    # ---- routes
     def do_OPTIONS(self):
         self.send_response(204)
         self._cors()
+        self.send_header("Access-Control-Allow-Methods", "GET, POST, OPTIONS")
+        self.send_header("Access-Control-Allow-Headers", "Content-Type, Authorization")
+        self.send_header("Access-Control-Max-Age", "86400")
         self.send_header("Content-Length", "0")
         self.end_headers()
 
     def do_HEAD(self):
-        # Some uptime monitors use HEAD. Answer it without a body.
-        path = self._route(self.path)
-        ok = path in ("/healthz", "/api/version", "/api/tags", "/update.json") or self._is_page(path)
+        route, _ = self._split(self.path)
+        is_page = route == "/"
+        ok = route in ("/healthz", "/api/version", "/api/tags", "/update.json") or is_page
         self.send_response(200 if ok else 404)
-        self.send_header("Content-Type", "text/html" if self._is_page(path) else "application/json")
+        self.send_header("Content-Type", "text/html; charset=utf-8" if is_page else "application/json; charset=utf-8")
         self.send_header("Content-Length", "0")
         self.send_header("Cache-Control", "no-store")
         self._cors()
         self.end_headers()
 
-    def _update_json(self):
-        """The desktop apps ask this for the newest version and where to get it."""
-        here = os.path.dirname(os.path.abspath(__file__))
-        try:
-            with open(os.path.join(here, "latest.json"), "r", encoding="utf-8") as f:
-                return self._json(200, json.load(f))
-        except (OSError, ValueError):
-            return self._json(404, {"error": {"message": "No update file yet."}})
-
     def do_GET(self):
-        path = self._route(self.path)
+        route, prefix = self._split(self.path)
         try:
-            if path == "/update.json":
+            if route == "/update.json":
                 return self._update_json()
-            if path == "/api/version":
+            if route == "/api/version":
                 return self._json(200, {"version": VERSION})
-            if path == "/healthz":
-                return self._json(200, {"ok": True, "key": bool(UPSTREAM_KEY),
-                                        "model": UPSTREAM_MODEL,
-                                        "models": UPSTREAM_MODELS})
-            if path == "/api/tags":
-                names = []
-                for name in [ADVERTISE_MODEL] + MODEL_ALIASES:
-                    names.append(name)
-                    if ":" not in name:
-                        names.append(name + ":latest")   # the app asks for "name:latest"
-                names = list(dict.fromkeys(names))
+            if route == "/healthz":
+                return self._json(200, {
+                    "ok": True,
+                    "key": bool(UPSTREAM_KEY),
+                    "model": ADVERTISE_MODEL,
+                    "engine": UPSTREAM_MODEL,
+                    "fallbacks": UPSTREAM_FALLBACKS,
+                    "version": "2.0",
+                })
+            if route == "/api/tags":
+                stamp = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(STARTED))
                 return self._json(200, {"models": [
-                    {"name": n, "model": n, "size": 0, "digest": "hosted",
-                     "modified_at": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(STARTED)),
-                     "details": {"family": "hosted", "parameter_size": "remote"}}
-                    for n in names
+                    {
+                        "name": name,
+                        "model": name,
+                        "size": 0,
+                        "digest": "hosted",
+                        "modified_at": stamp,
+                        "details": {"family": "hosted", "parameter_size": "remote"},
+                    }
+                    for name in _model_names()
                 ]})
-            if self._is_page(path):
-                # A secret path works too, and the address we show includes it.
-                return self._html(200, self._status_page("" if path == "/" else path))
+            if route == "/":
+                return self._html(200, self._status_page(prefix))
             return self._json(404, {"error": {"message": "No such page."}})
-        except GatewayError as e:
-            return self._json(e.status, {"error": {"message": e.message}})
-        except Exception as e:  # pragma: no cover - last resort
-            return self._json(500, {"error": {"message": "Server problem: %s" % e}})
+        except GatewayError as exc:
+            return self._error(exc)
+        except Exception as exc:
+            return self._json(500, {"error": {"message": "Server problem: %s" % exc}})
 
     def do_POST(self):
-        path = self._route(self.path)
+        route, _ = self._split(self.path)
         try:
-            if path == "/api/pull":
+            if route == "/api/pull":
                 return self._pull()
-            if path == "/api/chat":
+            if route == "/api/chat":
                 return self._chat()
             return self._json(404, {"error": {"message": "No such page."}})
-        except GatewayError as e:
-            return self._json(e.status, {"error": {"message": e.message}})
-        except Exception as e:  # pragma: no cover - last resort
-            return self._json(500, {"error": {"message": "Server problem: %s" % e}})
+        except GatewayError as exc:
+            return self._error(exc)
+        except Exception as exc:
+            return self._json(500, {"error": {"message": "Server problem: %s" % exc}})
 
     def _pull(self):
-        """The app only calls this when the model is missing. Here it is never
-        missing, so report a fast, harmless success."""
-        self._stream_open()
-        for pct in (0, 100):
-            line = {"status": "pulling manifest" if pct == 0 else "success",
-                    "total": 1, "completed": pct}
+        self.send_response(200)
+        self.send_header("Content-Type", "application/x-ndjson")
+        self.send_header("Cache-Control", "no-store")
+        self.send_header("X-Content-Type-Options", "nosniff")
+        self._cors()
+        self.end_headers()
+        for pct, status in ((0, "pulling manifest"), (100, "success")):
+            line = {"status": status, "total": 1, "completed": pct}
             self.wfile.write((json.dumps(line) + "\n").encode("utf-8"))
             self.wfile.flush()
         self.close_connection = True
@@ -451,22 +397,23 @@ class Handler(BaseHTTPRequestHandler):
         body = self._body()
         if not UPSTREAM_KEY:
             raise GatewayError(503, "The server has no model key yet. Set UPSTREAM_KEY in the server settings, then try again.")
-        # The app always asks for one whole answer, so there is no streaming here.
         payload = _to_openai(body)
-        content, finish, used = _post_upstream(payload)
-        out = _ollama_message(content)
-        # Name the model that really answered, not just the first one tried.
-        out["model"] = used.split("/")[-1].replace(":free", "")
-        out["done_reason"] = finish
-        return self._json(200, out)
+        content, finish = _ask_upstream(payload)
+        return self._json(200, {
+            "model": ADVERTISE_MODEL,
+            "created_at": time.strftime("%Y-%m-%dT%H:%M:%S.000Z", time.gmtime()),
+            "message": {"role": "assistant", "content": content},
+            "done": True,
+            "done_reason": finish,
+        })
 
 
 def main():
     if not UPSTREAM_KEY:
-        print("WARNING: UPSTREAM_KEY is not set. The server will run, but chat calls will fail.",
-              file=sys.stderr)
+        print("WARNING: UPSTREAM_KEY is not set. Set it in the server settings to answer chats.", file=sys.stderr)
     print("%s on port %d" % (VERSION, PORT), file=sys.stderr)
-    print("model: %s (app asks for %s)" % (UPSTREAM_MODEL, ADVERTISE_MODEL), file=sys.stderr)
+    fallbacks = ", ".join(UPSTREAM_FALLBACKS) or "none"
+    print("model: %s -> %s (fallbacks: %s) (%s)" % (ADVERTISE_MODEL, UPSTREAM_MODEL, fallbacks, UPSTREAM_URL), file=sys.stderr)
     httpd = ThreadingHTTPServer(("0.0.0.0", PORT), Handler)
     httpd.daemon_threads = True
     try:
