@@ -9,7 +9,7 @@ permissions:
   contents: read
 
 env:
-  RAPHAEL_VERSION: ${{ github.ref_type == 'tag' && github.ref_name || '2.0.0' }}
+  RAPHAEL_VERSION: ${{ github.ref_type == 'tag' && github.ref_name || '2.1.0' }}
 
 jobs:
   windows:
@@ -84,7 +84,7 @@ jobs:
           ls -l artifacts/Raphael-Windows artifacts/Raphael-macOS
           gh release view "$TAG" >/dev/null 2>&1 || \
             gh release create "$TAG" --title "Raphael $TAG" \
-              --notes "Raphael 2.0 for Windows and macOS. Free, local-first, with raphLLM: a hosted upstream with two fallbacks, or a local Ollama Modelfile on qwen3.5:4b. Not trained weights yet."
+              --notes "Raphael 2.1 for Windows and macOS. One-click Download and install replaces the old app and reopens the new one. Free, local-first, with raphLLM: a hosted upstream with two fallbacks, or a local Ollama Modelfile on qwen3.5:4b. Not trained weights yet."
           files=("artifacts/Raphael-Windows/Raphael.exe" "artifacts/Raphael-macOS/Raphael.dmg")
           if [ -f artifacts/Raphael-Windows/RaphaelSetup.exe ]; then
             files+=("artifacts/Raphael-Windows/RaphaelSetup.exe")

@@ -1,5 +1,5 @@
-"""Raphael 2.0."""
+"""Raphael 2.1."""
 
-__version__ = "2.0.0"
+__version__ = "2.1.0"
 APP_NAME = "Raphael"
 MODEL_NAME = "raphLLM 2.0"

@@ -47,7 +47,7 @@ except ValueError:
 
 JSON_MODE = os.environ.get("JSON_MODE", "1").strip().lower() not in ("0", "false", "no", "off")
 ALLOWED_ORIGINS = os.environ.get("ALLOWED_ORIGINS", "*").strip()
-VERSION = "raphael-host 2.0"
+VERSION = "raphael-host 2.1"
 STARTED = time.time()
 RELEASE_PAGE = "https://github.com/idrxppsycho/Raphael/releases/latest"
 
@@ -135,7 +135,7 @@ def _ask_one(model, payload):
                 "Content-Type": "application/json",
                 "Accept": "application/json",
                 "Authorization": "Bearer " + UPSTREAM_KEY,
-                "User-Agent": "raphael-host/2.0",
+                "User-Agent": "raphael-host/2.1",
             },
         )
         try:
@@ -206,7 +206,7 @@ def _model_names():
 
 
 class Handler(BaseHTTPRequestHandler):
-    server_version = "RaphaelHost/2.0"
+    server_version = "RaphaelHost/2.1"
     protocol_version = "HTTP/1.0"
 
     def _cors(self):

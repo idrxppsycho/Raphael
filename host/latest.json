@@ -1,8 +1,8 @@
 {
-  "version": "2.0.0",
-  "notes": "Raphael 2.0 is here: raphLLM 2.0 (hosted upstream with two fallbacks by default, or a local qwen3.5:4b Ollama Modelfile — not trained weights yet), a faster glowing home for your day, living themes, sharper voice, and a calmer, smarter Raphael.",
+  "version": "2.1.0",
+  "notes": "Raphael 2.1 is here: Download and install now deletes the old app and puts the new one in its place, Check for updates finds 2.1 right away, Raphael.command always opens the newest copy, and the window, replies and server page are tighter and cleaner.",
   "page": "https://github.com/idrxppsycho/Raphael/releases/latest",
-  "mac": "https://github.com/idrxppsycho/Raphael/releases/download/v2.0.0/Raphael.dmg",
-  "win": "https://github.com/idrxppsycho/Raphael/releases/download/v2.0.0/Raphael.exe",
-  "win_setup": "https://github.com/idrxppsycho/Raphael/releases/download/v2.0.0/RaphaelSetup.exe"
+  "mac": "https://github.com/idrxppsycho/Raphael/releases/download/v2.1.0/Raphael.dmg",
+  "win": "https://github.com/idrxppsycho/Raphael/releases/download/v2.1.0/Raphael.exe",
+  "win_setup": "https://github.com/idrxppsycho/Raphael/releases/download/v2.1.0/RaphaelSetup.exe"
 }

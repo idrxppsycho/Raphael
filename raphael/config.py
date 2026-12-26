@@ -1,4 +1,4 @@
-"""Defaults and validation for Raphael 2.0."""
+"""Defaults and validation for Raphael 2.1."""
 
 import os
 import re

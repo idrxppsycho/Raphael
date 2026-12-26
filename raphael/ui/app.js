@@ -5,7 +5,7 @@
   const $$ = (sel, root = document) => Array.from(root.querySelectorAll(sel));
   const meta = (name) => (document.querySelector(`meta[name="${name}"]`) || {}).content || "";
   const TOKEN = meta("raphael-token");
-  const VERSION = meta("raphael-version") || "2.0.0";
+  const VERSION = meta("raphael-version") || "2.1.0";
   const PLATFORM = meta("raphael-platform") || "Computer";
   const IS_NATIVE = /[?&]native=1(?:&|$)/.test(location.search);
   const WINDOW_ID = (() => { const m = location.search.match(/[?&]wid=([a-z0-9]+)/i); return m ? m[1] : ""; })();
@@ -1905,14 +1905,34 @@
       const res = await api("/api/update", { timeout: 15000 });
       if (res.ok === false) { out.textContent = res.error || "Couldn't check for updates."; return; }
       if (res.newer) {
+        const latest = esc(res.latest || "new");
         const link = /^https?:\/\//i.test(res.link || "") ? res.link : "";
-        out.innerHTML = `Version ${esc(res.latest || "new")} is ready. ${link ? `<a href="${esc(link)}" target="_blank" rel="noopener noreferrer">Open download ${icon("arrow")}</a>` : ""}${res.notes ? `<div class="hint">${esc(res.notes)}</div>` : ""}`;
+        const canInstall = !!res.canInstall && !!res.file;
+        out.innerHTML = `Version ${latest} is ready. ` +
+          (canInstall ? `<button class="btn primary tiny" id="updateInstallBtn" type="button"><svg class="ico"><use href="#i-download"/></svg>Download and install</button> ` : "") +
+          (link ? `<a href="${esc(link)}" target="_blank" rel="noopener noreferrer">Open download ${icon("arrow")}</a>` : "") +
+          (res.notes ? `<div class="hint">${esc(res.notes)}</div>` : "");
+        const installBtn = $("#updateInstallBtn");
+        if (installBtn) installBtn.addEventListener("click", () => installUpdate(res.latest || "", installBtn, out));
       } else {
         out.textContent = `You have the newest version (${res.current || VERSION}).`;
       }
     } catch (err) {
       out.textContent = err.message || "Couldn't check for updates.";
     } finally {
+      if (btn) btn.disabled = false;
+    }
+  }
+
+  async function installUpdate(latest, btn, out) {
+    if (btn) btn.disabled = true;
+    out.textContent = `Downloading Raphael ${latest}…`;
+    try {
+      const res = await api("/api/update/install", { method: "POST", body: {}, timeout: 300000 });
+      if (!res || res.ok === false) throw new Error((res && (res.error || res.say)) || "The update did not finish.");
+      out.textContent = res.say || `Raphael ${latest} is installing. It will reopen on its own.`;
+    } catch (err) {
+      out.textContent = err.message || "The update did not finish.";
       if (btn) btn.disabled = false;
     }
   }

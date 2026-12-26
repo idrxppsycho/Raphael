@@ -4,7 +4,7 @@ set -euo pipefail
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "$ROOT"
 
-VERSION="2.0.0"
+VERSION="2.1.0"
 OUT="dist"
 IDENTITY="${RAPHAEL_MAC_IDENTITY:-}"
 NOTARY="${RAPHAEL_NOTARY_PROFILE:-}"
@@ -12,7 +12,7 @@ NOTARY="${RAPHAEL_NOTARY_PROFILE:-}"
 usage() {
   cat <<'EOF'
 Usage: bash packaging/build-macos.sh [options]
-  --version <text>         version shown in the app (default: 2.0.0)
+  --version <text>         version shown in the app (default: 2.1.0)
   --out <folder>           output folder (default: dist)
   --identity <name>        Developer ID Application identity for signing
   --notary-profile <name>  xcrun notarytool keychain profile

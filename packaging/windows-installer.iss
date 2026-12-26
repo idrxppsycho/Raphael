@@ -1,5 +1,5 @@
 #define AppName "Raphael"
-#define AppVersion "2.0.0"
+#define AppVersion "2.1.0"
 #define AppPublisher "idrxppsycho"
 #define AppUrl "https://github.com/idrxppsycho/Raphael"
 #define SourceExe "Raphael.exe"

@@ -7,7 +7,10 @@ import os
 import platform
 import re
 import secrets
+import shutil
+import subprocess
 import sys
+import tempfile
 import threading
 import time
 import urllib.error
@@ -76,6 +79,215 @@ def _default_port():
         return int(os.environ.get("RAPHAEL_PORT", str(DEFAULT_PORT)))
     except ValueError:
         return DEFAULT_PORT
+
+
+# ---- updates ----
+_UPDATE_HOSTS = ("github.com", "objects.githubusercontent.com", "raphael-host.onrender.com")
+UPDATE_MAX_BYTES = 300 * 1024 * 1024
+
+
+def _update_host_ok(url, manifest_url=""):
+    try:
+        u = urllib.parse.urlparse(str(url or ""))
+        m = urllib.parse.urlparse(str(manifest_url or ""))
+    except ValueError:
+        return False
+    host = (u.hostname or "").lower()
+    if u.scheme == "https":
+        return host in _UPDATE_HOSTS or (bool(host) and host == (m.hostname or "").lower())
+    if u.scheme == "http" and host in ("127.0.0.1", "localhost"):
+        return m.scheme == "http" and (m.hostname or "").lower() in ("127.0.0.1", "localhost")
+    return False
+
+
+def _is_frozen():
+    return bool(getattr(sys, "frozen", False))
+
+
+def _app_bundle():
+    if not _is_frozen():
+        return ""
+    p = os.path.abspath(sys.executable)
+    for _ in range(4):
+        p = os.path.dirname(p)
+        if p.endswith(".app") and os.path.isdir(p):
+            return p
+    return ""
+
+
+def _install_target():
+    bundle = _app_bundle()
+    if bundle:
+        return bundle
+    if sys.platform == "darwin":
+        home_app = os.path.join(os.path.expanduser("~"), "Applications", "Raphael.app")
+        sys_app = "/Applications/Raphael.app"
+        if os.path.isdir(sys_app) and os.access(sys_app, os.W_OK):
+            return sys_app
+        if os.path.isdir(home_app) and os.access(home_app, os.W_OK):
+            return home_app
+        if os.path.isdir("/Applications") and os.access("/Applications", os.W_OK):
+            return sys_app
+        return home_app
+    if os.name == "nt":
+        return os.path.abspath(sys.executable) if _is_frozen() else "setup"
+    return ""
+
+
+def _download_update(url, dest, limit=UPDATE_MAX_BYTES, timeout=120):
+    req = urllib.request.Request(url, headers={"User-Agent": "Raphael/%s" % __version__})
+    total = 0
+    with urllib.request.urlopen(req, timeout=timeout) as res, open(dest + ".part", "wb") as out:
+        while True:
+            chunk = res.read(1 << 20)
+            if not chunk:
+                break
+            total += len(chunk)
+            if total > limit:
+                raise RuntimeError("The update file is too large.")
+            out.write(chunk)
+    if total < 1024:
+        raise RuntimeError("The update file was empty.")
+    os.replace(dest + ".part", dest)
+    return total
+
+
+def _valid_update_file(path, plat):
+    try:
+        size = os.path.getsize(path)
+        if size < 4096:
+            return False
+        with open(path, "rb") as f:
+            head = f.read(8)
+            if plat == "Windows":
+                return head[:2] == b"MZ"
+            f.seek(max(0, size - 512))
+            tail = f.read(512)
+        return b"koly" in tail or head[:2] == b"BZ" or head[:6] == b"\xfd7zXZ\x00"
+    except OSError:
+        return False
+
+
+def _launch_helper(cmd, workdir):
+    kwargs = {"stdin": subprocess.DEVNULL, "stdout": subprocess.DEVNULL, "stderr": subprocess.DEVNULL,
+              "cwd": workdir, "close_fds": True}
+    if os.name == "nt":
+        kwargs["creationflags"] = 0x00000008 | 0x00000200
+    else:
+        kwargs["start_new_session"] = True
+    return subprocess.Popen(cmd, **kwargs)
+
+
+_MAC_INSTALLER = r'''#!/bin/bash
+# Raphael update helper: stops the old app, replaces it with the new one, then opens it.
+PID="$1"; VERSION="$2"; DMG="$3"; DEST="$4"
+LOG="${TMPDIR:-/tmp}/raphael-update.log"
+exec >>"$LOG" 2>&1
+echo "=== Raphael update $VERSION ==="
+MNT=""
+finish() {
+  if [ -n "$MNT" ]; then hdiutil detach "$MNT" -force >/dev/null 2>&1; rmdir "$MNT" >/dev/null 2>&1; fi
+  rm -f "$DMG" "$0"
+  rmdir "$(dirname "$0")" >/dev/null 2>&1
+}
+trap finish EXIT
+
+# Give the app time to show its reply, then stop the old copy.
+sleep 2
+if kill -0 "$PID" 2>/dev/null && ps -p "$PID" -o command= 2>/dev/null | grep -qi "raphael"; then
+  kill "$PID" 2>/dev/null
+  for _ in 1 2 3 4 5 6 7 8 9 10; do
+    kill -0 "$PID" 2>/dev/null || break
+    sleep 0.3
+  done
+  if kill -0 "$PID" 2>/dev/null && ps -p "$PID" -o command= 2>/dev/null | grep -qi "raphael"; then
+    kill -9 "$PID" 2>/dev/null
+    sleep 0.5
+  fi
+fi
+
+MNT="$(mktemp -d "${TMPDIR:-/tmp}/raphael-mnt.XXXXXX")" || exit 1
+hdiutil attach -nobrowse -noautoopen -mountpoint "$MNT" "$DMG" >/dev/null 2>&1 || { echo "could not mount $DMG"; exit 1; }
+SRC=""
+for a in "$MNT"/*.app; do
+  if [ -d "$a" ]; then SRC="$a"; break; fi
+done
+[ -n "$SRC" ] || { echo "no app in disk image"; exit 1; }
+NEWVER="$(/usr/libexec/PlistBuddy -c "Print :CFBundleShortVersionString" "$SRC/Contents/Info.plist" 2>/dev/null || true)"
+echo "new version: $NEWVER"
+if [ -n "$VERSION" ] && [ "$NEWVER" != "$VERSION" ]; then echo "version mismatch"; exit 1; fi
+
+try_install() {
+  local dest="$1" parent stage
+  parent="$(dirname "$dest")"
+  mkdir -p "$parent" || return 1
+  [ -w "$parent" ] || return 1
+  stage="$parent/.Raphael-new.$$"
+  rm -rf "$stage"
+  ditto "$SRC" "$stage" || { rm -rf "$stage"; return 1; }
+  rm -rf "$dest" || { rm -rf "$stage"; return 1; }
+  mv "$stage" "$dest" || { rm -rf "$stage"; return 1; }
+  return 0
+}
+if [ -z "$DEST" ] || ! try_install "$DEST"; then
+  DEST="$HOME/Applications/Raphael.app"
+  try_install "$DEST" || { echo "could not install to $DEST"; exit 1; }
+fi
+echo "installed: $DEST"
+[ "${RAPHAEL_UPDATE_NO_OPEN:-}" = "1" ] || open -n "$DEST"
+exit 0
+'''
+
+_WIN_INSTALLER = r'''param(
+  [int]$WaitPid = 0,
+  [string]$Version = "",
+  [string]$Installer = "",
+  [string]$Target = ""
+)
+$ErrorActionPreference = "Stop"
+$Log = Join-Path $env:TEMP "raphael-update.log"
+try { Start-Transcript -Path $Log -Force | Out-Null } catch {}
+try {
+  Start-Sleep -Seconds 2
+  if ($WaitPid -gt 0) {
+    $proc = Get-Process -Id $WaitPid -ErrorAction SilentlyContinue
+    if ($proc -and $proc.ProcessName -match "raphael") {
+      Stop-Process -Id $WaitPid -Force -ErrorAction SilentlyContinue
+      try { [void]$proc.WaitForExit(5000) } catch {}
+    }
+  }
+  if ($Target -and ($Target -match "\.exe$")) {
+    $parent = Split-Path -Parent $Target
+    if (-not (Test-Path $parent)) { New-Item -ItemType Directory -Force -Path $parent | Out-Null }
+    $old = "$Target.old"
+    Remove-Item -Force $old -ErrorAction SilentlyContinue
+    if (Test-Path $Target) { Move-Item -Force $Target $old }
+    Move-Item -Force $Installer $Target
+    Remove-Item -Force $old -ErrorAction SilentlyContinue
+    Start-Process -FilePath $Target
+  } elseif ($Installer -match "setup.*\.exe$") {
+    Start-Process -FilePath $Installer -ArgumentList "/VERYSILENT", "/SUPPRESSMSGBOXES", "/NORESTART", "/CLOSEAPPLICATIONS", "/FORCECLOSEAPPLICATIONS" -Wait
+    $cands = @(
+      (Join-Path $env:LOCALAPPDATA "Programs\Raphael\Raphael.exe"),
+      (Join-Path $env:ProgramFiles "Raphael\Raphael.exe"),
+      (Join-Path ${env:ProgramFiles(x86)} "Raphael\Raphael.exe")
+    )
+    foreach ($c in $cands) { if ($c -and (Test-Path $c)) { Start-Process -FilePath $c; break } }
+  } else {
+    $dir = Join-Path $env:LOCALAPPDATA "Programs\Raphael"
+    New-Item -ItemType Directory -Force -Path $dir | Out-Null
+    $dest = Join-Path $dir "Raphael.exe"
+    Remove-Item -Force $dest -ErrorAction SilentlyContinue
+    Move-Item -Force $Installer $dest
+    Start-Process -FilePath $dest
+  }
+} catch {
+  try { $_ | Out-String | Add-Content -Path $Log } catch {}
+} finally {
+  try { Stop-Transcript | Out-Null } catch {}
+  Remove-Item -Recurse -Force (Split-Path -Parent $MyInvocation.MyCommand.Path) -ErrorAction SilentlyContinue
+}
+'''
 
 
 class _HTTPServer(ThreadingHTTPServer):
@@ -206,26 +418,95 @@ class RaphaelApp:
         return {"ok": True, "state": self.store.public(),
                 "meta": {"version": __version__, "platform": platform_name(), "model": MODEL_NAME}}
 
-    def check_update(self):
+    def _update_manifest(self):
         req = urllib.request.Request(_update_url(), headers={"User-Agent": "Raphael/%s" % __version__, "Accept": "application/json"})
         try:
             with urllib.request.urlopen(req, timeout=6) as res:
                 data = json.loads(res.read(300000).decode("utf-8", "replace"))
         except Exception:
-            return {"ok": False, "error": "Update check failed. Try again."}
+            return None, "Update check failed. Try again."
         if not isinstance(data, dict) or not data.get("version"):
-            return {"ok": False, "error": "The update service sent back something unexpected."}
-        latest = str(data.get("version"))
-        notes = str(data.get("notes") or "")
+            return None, "The update service sent back something unexpected."
+        return data, ""
+
+    def _update_link(self, data):
         plat = platform_name()
         link = data.get("page") or ""
         if plat == "macOS":
             link = data.get("mac") or link
         elif plat == "Windows":
             link = data.get("win_setup") or data.get("win") or link
-        return {"ok": True, "current": __version__, "latest": latest,
-                "newer": _version_tuple(latest) > _version_tuple(__version__),
-                "notes": notes, "link": str(link)}
+        return str(link)
+
+    def _update_file(self, data, install=False):
+        plat = platform_name()
+        if plat == "macOS":
+            return str(data.get("mac") or "")
+        if plat == "Windows":
+            if install and _is_frozen():
+                return str(data.get("win") or data.get("win_setup") or "")
+            return str(data.get("win_setup") or data.get("win") or "")
+        return ""
+
+    def check_update(self):
+        data, error = self._update_manifest()
+        if data is None:
+            return {"ok": False, "error": error}
+        latest = str(data.get("version"))
+        newer = _version_tuple(latest) > _version_tuple(__version__)
+        file_url = self._update_file(data)
+        trusted = bool(file_url) and _update_host_ok(file_url, _update_url())
+        return {"ok": True, "current": __version__, "latest": latest, "newer": newer,
+                "notes": str(data.get("notes") or ""), "link": self._update_link(data),
+                "file": file_url,
+                "canInstall": bool(newer and trusted and platform_name() in ("macOS", "Windows"))}
+
+    def install_update(self, payload=None):
+        data, error = self._update_manifest()
+        if data is None:
+            return {"ok": False, "error": error}
+        latest = str(data.get("version"))
+        if _version_tuple(latest) <= _version_tuple(__version__):
+            return {"ok": False, "error": "You already have the newest version (%s)." % __version__}
+        plat = platform_name()
+        url = self._update_file(data, install=True)
+        if plat not in ("macOS", "Windows") or not url:
+            return {"ok": False, "error": "Automatic install is not available here. Open the download page instead."}
+        if not _update_host_ok(url, _update_url()):
+            return {"ok": False, "error": "That download address is not one I trust."}
+        work = tempfile.mkdtemp(prefix="raphael-update-")
+        safe = re.sub(r"[^0-9A-Za-z._-]", "", latest)[:24] or "new"
+        dest = os.path.join(work, "Raphael-" + safe + (".exe" if plat == "Windows" else ".dmg"))
+        try:
+            _download_update(url, dest)
+            if not _valid_update_file(dest, plat):
+                raise RuntimeError("The file that came back is not a Raphael installer.")
+            target = _install_target()
+            if plat == "macOS":
+                if not target:
+                    target = os.path.join(os.path.expanduser("~"), "Applications", "Raphael.app")
+                script = os.path.join(work, "install_update.sh")
+                with open(script, "w", encoding="utf-8") as f:
+                    f.write(_MAC_INSTALLER)
+                os.chmod(script, 0o755)
+                cmd = ["/bin/bash", script, str(os.getpid()), latest, dest, target]
+            else:
+                script = os.path.join(work, "install_update.ps1")
+                with open(script, "w", encoding="utf-8") as f:
+                    f.write(_WIN_INSTALLER)
+                cmd = ["powershell.exe", "-NoProfile", "-ExecutionPolicy", "Bypass", "-WindowStyle", "Hidden",
+                       "-File", script, "-WaitPid", str(os.getpid()), "-Version", latest,
+                       "-Installer", dest, "-Target", target or "setup"]
+            _launch_helper(cmd, work)
+        except Exception as exc:
+            shutil.rmtree(work, ignore_errors=True)
+            detail = str(exc)[:140] or "unknown error"
+            return {"ok": False, "error": "The update failed: %s" % detail}
+        timer = threading.Timer(1.0, self.stop)
+        timer.daemon = True
+        timer.start()
+        return {"ok": True, "version": latest, "restarting": True,
+                "say": "Downloaded Raphael %s. Installing now; Raphael will reopen." % latest}
 
     def chat(self, payload):
         messages = payload.get("messages")
@@ -278,7 +559,7 @@ class _BodyError(Exception):
 
 class Handler(BaseHTTPRequestHandler):
     protocol_version = "HTTP/1.1"
-    server_version = "Raphael/2.0"
+    server_version = "Raphael/2.1"
     sys_version = ""
 
     def log_message(self, fmt, *args):
@@ -436,7 +717,7 @@ class Handler(BaseHTTPRequestHandler):
             if not self._auth_ok():
                 return self._unauthorized()
             if path not in ("/api/state", "/api/settings", "/api/gmail", "/api/gmail/test", "/api/chat",
-                            "/api/confirm", "/api/restore", "/api/reset",
+                            "/api/confirm", "/api/restore", "/api/reset", "/api/update/install",
                             "/api/window/ping", "/api/window/bye"):
                 return self._bad(404, "Unknown endpoint.")
             payload = self._read_json()
@@ -497,6 +778,8 @@ class Handler(BaseHTTPRequestHandler):
             if isinstance(wid, str) and wid:
                 app.window_bye(wid)
             return self._json(200, {"ok": True, "windows": app.window_count()})
+        if path == "/api/update/install":
+            return self._json(200, app.install_update(payload))
         if path == "/api/state":
             state = app.store.update_collections(payload)
             return self._json(200, {"ok": True, "state": state})
@@ -556,7 +839,7 @@ class Handler(BaseHTTPRequestHandler):
 def main(argv=None):
     import argparse
 
-    parser = argparse.ArgumentParser(prog="raphael", description="Raphael 2.0 local assistant")
+    parser = argparse.ArgumentParser(prog="raphael", description="Raphael 2.1 local assistant")
     parser.add_argument("--port", type=int, default=_default_port(), help="Local port (0 picks a free one)")
     parser.add_argument("--data-dir", default=None, help="Folder for Raphael's local data")
     parser.add_argument("--no-browser", action="store_true", help="Run the local server without opening the app window or a browser")

@@ -8,7 +8,7 @@ PAGE = r"""<!doctype html>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="theme-color" content="#06080f">
-<title>raphLLM is awake &middot; Raphael 2.0</title>
+<title>raphLLM is awake &middot; Raphael 2.1</title>
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Cdefs%3E%3CradialGradient id='g' cx='.36' cy='.3'%3E%3Cstop offset='0' stop-color='%23fff7e0'/%3E%3Cstop offset='.35' stop-color='%23ff6b6b'/%3E%3Cstop offset='.72' stop-color='%23b7243d'/%3E%3Cstop offset='1' stop-color='%235c0d20'/%3E%3C/radialGradient%3E%3C/defs%3E%3Crect width='64' height='64' rx='16' fill='%2306080f'/%3E%3Ccircle cx='32' cy='32' r='21' fill='url(%23g)'/%3E%3Ccircle cx='32' cy='32' r='26' fill='none' stroke='%23f3c969' stroke-opacity='.5'/%3E%3C/svg%3E">
 <style>
 :root{
@@ -173,7 +173,7 @@ footer a{color:var(--dim); text-decoration:none; border-bottom:1px solid var(--l
 </style>
 </head>
 <body data-api="__API__">
-<div class="rail l" aria-hidden="true">RAPHAEL &middot; TWO POINT OH</div>
+<div class="rail l" aria-hidden="true">RAPHAEL &middot; TWO POINT ONE</div>
 <div class="rail r" aria-hidden="true"><span id="railState">ONLINE</span> &middot; raphLLM</div>
 <main>
   <header class="hero">
@@ -181,7 +181,7 @@ footer a{color:var(--dim); text-decoration:none; border-bottom:1px solid var(--l
       <div class="halo"></div><div class="ring three"></div><div class="ring two"></div><div class="ring"></div>
       <div class="spark"></div><div class="core"></div>
     </div>
-    <div class="eyebrow">Raphael 2.0 &middot; hosted gateway</div>
+    <div class="eyebrow">Raphael 2.1 &middot; hosted gateway</div>
     <h1>raphLLM is <em>awake</em>.</h1>
     <p class="lede">A direct mind. <b>raphLLM 2.0 is a hosted upstream with __FALLBACK_PHRASE__, or a local Ollama Modelfile built on qwen3.5:4b.</b> It is not trained weights yet &mdash; a weight-trained raphLLM is the goal one day.</p>
     <div class="pill" id="status" role="status" aria-live="polite"><span class="dot"></span>Checking the line</div>
@@ -206,7 +206,7 @@ footer a{color:var(--dim); text-decoration:none; border-bottom:1px solid var(--l
         <span class="chip">Shape <b>JSON ready</b></span>
       </div>
       <div class="actions">
-        <a class="btn" id="releaseLink" href="https://github.com/idrxppsycho/Raphael/releases/latest">Download Raphael 2.0</a>
+        <a class="btn" id="releaseLink" href="https://github.com/idrxppsycho/Raphael/releases/latest">Download Raphael 2.1</a>
         <a class="btn ghost" href="https://github.com/idrxppsycho/Raphael">View on GitHub</a>
       </div>
     </div>
@@ -219,7 +219,7 @@ footer a{color:var(--dim); text-decoration:none; border-bottom:1px solid var(--l
       <div class="row"><span>Awake for</span><b>__UPTIME__</b></div>
       <div class="row"><span>Round trip</span><b id="rtt">&mdash;</b></div>
       <div class="row"><span>Gateway</span><b>__VERSION__</b></div>
-      <div class="row"><span>Latest app</span><b id="latestVer">2.0.0</b></div>
+      <div class="row"><span>Latest app</span><b id="latestVer">2.1.0</b></div>
     </div>
   </section>
 
@@ -232,7 +232,7 @@ footer a{color:var(--dim); text-decoration:none; border-bottom:1px solid var(--l
     <p class="hint" id="newNote">Use this address in Raphael under Settings &rarr; Advanced &rarr; raphLLM server.</p>
   </section>
 
-  <footer>Raphael 2.0 &middot; <a href="https://github.com/idrxppsycho/Raphael">github.com/idrxppsycho/Raphael</a></footer>
+  <footer>Raphael 2.1 &middot; <a href="https://github.com/idrxppsycho/Raphael">github.com/idrxppsycho/Raphael</a></footer>
 </main>
 <script>
 (function () {
