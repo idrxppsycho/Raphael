@@ -1,0 +1,31 @@
+# Fly.io config. Run this from the repo root:
+#   fly launch --no-deploy --copy-config --name raphael-host
+#   fly secrets set UPSTREAM_KEY=... UPSTREAM_URL=... UPSTREAM_MODEL=...
+#   fly deploy
+app = "raphael-host"
+primary_region = "ams"
+
+# The model settings are not listed here. Two owners of the same value drift
+# apart, so set them once with `fly secrets set` (see README) or let the code
+# defaults in host/app.py apply.
+[env]
+  PORT = "8080"
+
+[http_service]
+  internal_port = 8080
+  force_https = true
+  # Keep one machine warm so the first message is not slow.
+  auto_stop_machines = false
+  auto_start_machines = true
+  min_machines_running = 1
+
+[[vm]]
+  size = "shared-cpu-1x"
+  memory = "256mb"
+
+[checks.health]
+  type = "http"
+  port = 8080
+  path = "/healthz"
+  interval = "30s"
+  timeout = "5s"
