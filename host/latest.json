@@ -1,8 +1,8 @@
 {
-  "version": "2.1.1",
-  "notes": "Raphael 2.1.1 opens in its own window, quits when you close that window, and keeps the developer options locked behind the 7-tap orb again.",
+  "version": "2.1.2",
+  "notes": "Raphael 2.1.2 keeps the online check working with the 1.2 gateway again, and adds a free no-key model as a last-resort fallback.",
   "page": "https://github.com/idrxppsycho/Raphael/releases/latest",
-  "mac": "https://github.com/idrxppsycho/Raphael/releases/download/v2.1.1/Raphael.dmg",
-  "win": "https://github.com/idrxppsycho/Raphael/releases/download/v2.1.1/Raphael.exe",
-  "win_setup": "https://github.com/idrxppsycho/Raphael/releases/download/v2.1.1/RaphaelSetup.exe"
+  "mac": "https://github.com/idrxppsycho/Raphael/releases/download/v2.1.2/Raphael.dmg",
+  "win": "https://github.com/idrxppsycho/Raphael/releases/download/v2.1.2/Raphael.exe",
+  "win_setup": "https://github.com/idrxppsycho/Raphael/releases/download/v2.1.2/RaphaelSetup.exe"
 }

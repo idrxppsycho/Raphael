@@ -5,7 +5,7 @@
   const $$ = (sel, root = document) => Array.from(root.querySelectorAll(sel));
   const meta = (name) => (document.querySelector(`meta[name="${name}"]`) || {}).content || "";
   const TOKEN = meta("raphael-token");
-  const VERSION = meta("raphael-version") || "2.1.1";
+  const VERSION = meta("raphael-version") || "2.1.2";
   const PLATFORM = meta("raphael-platform") || "Computer";
   const IS_NATIVE = /[?&]native=1(?:&|$)/.test(location.search);
   const WINDOW_ID = (() => { const m = location.search.match(/[?&]wid=([a-z0-9]+)/i); return m ? m[1] : ""; })();

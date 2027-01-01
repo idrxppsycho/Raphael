@@ -165,6 +165,57 @@ def _ask_model(model, payload):
     raise GatewayError(502, "The model service refused the request.")
 
 
+# A free, no-key relay. It is the last resort, after every OpenRouter model.
+RELAY_URL = os.environ.get("RELAY_URL", "https://text.pollinations.ai/openai").rstrip("/")
+RELAY_MODEL = os.environ.get("RELAY_MODEL", "openai-fast").strip()
+
+
+def _ask_relay(payload):
+    """Ask the no-key relay for one answer. It needs no key and no account."""
+    want_json = "response_format" in payload
+    body = dict(payload)
+    body["model"] = RELAY_MODEL
+    for attempt in (1, 2):
+        if attempt == 2:
+            body.pop("response_format", None)
+        req = urllib.request.Request(
+            RELAY_URL,
+            data=json.dumps(body).encode("utf-8"),
+            method="POST",
+            headers={"Content-Type": "application/json", "Accept": "application/json",
+                     "User-Agent": "raphael-host/1.2"},
+        )
+        try:
+            resp = urllib.request.urlopen(req, timeout=UPSTREAM_TIMEOUT)
+        except urllib.error.HTTPError as e:
+            raw = ""
+            try:
+                raw = e.read().decode("utf-8", "replace")
+            except Exception:
+                pass
+            if e.code == 400 and want_json and attempt == 1 and "response_format" in raw.lower():
+                continue
+            raise GatewayError(502, "The free backup model is busy (one free reply per 45 s). Try again in a moment.")
+        except (urllib.error.URLError, TimeoutError, OSError):
+            raise GatewayError(504, "The free backup model did not answer. Try again in a moment.")
+        try:
+            data = json.loads(resp.read().decode("utf-8", "replace") or "{}")
+        except ValueError:
+            raise GatewayError(502, "The free backup model sent an answer that could not be read.")
+        choices = data.get("choices") or []
+        content = ((choices[0].get("message") or {}).get("content") if choices else "") or ""
+        content = content if isinstance(content, str) else str(content)
+        if not content.strip():
+            raise GatewayError(502, "The free backup model sent no text.")
+        if want_json:
+            try:
+                json.loads(content)
+            except ValueError:
+                raise GatewayError(502, "The free backup model did not send valid JSON.")
+        return content, choices[0].get("finish_reason") or "stop"
+    raise GatewayError(502, "The free backup model refused the request.")
+
+
 def _post_upstream(payload):
     """Try each model in turn until one sends a usable answer.
     Returns (text, finish reason, model used)."""
@@ -177,6 +228,11 @@ def _post_upstream(payload):
             if e.fatal:
                 raise
             last = e
+    try:
+        content, finish = _ask_relay(payload)
+        return content, finish, RELAY_MODEL
+    except GatewayError as e:
+        last = e
     raise last or GatewayError(502, "The model service refused the request.")
 
 
@@ -449,11 +505,14 @@ class Handler(BaseHTTPRequestHandler):
 
     def _chat(self):
         body = self._body()
-        if not UPSTREAM_KEY:
-            raise GatewayError(503, "The server has no model key yet. Set UPSTREAM_KEY in the server settings, then try again.")
         # The app always asks for one whole answer, so there is no streaming here.
         payload = _to_openai(body)
-        content, finish, used = _post_upstream(payload)
+        if not UPSTREAM_KEY:
+            # Still serve an answer through the no-key relay.
+            content, finish = _ask_relay(payload)
+            used = RELAY_MODEL
+        else:
+            content, finish, used = _post_upstream(payload)
         out = _ollama_message(content)
         # Name the model that really answered, not just the first one tried.
         out["model"] = used.split("/")[-1].replace(":free", "")
