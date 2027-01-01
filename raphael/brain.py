@@ -138,13 +138,18 @@ class Brain:
             else:
                 info.update({"ok": True, "detail": "%s ready on %s" % (wanted, base)})
             return info
-        if not isinstance(data, dict) or data.get("model") != "raphllm:2.0" or str(data.get("version") or "") != "2.0":
-            info.update({"ok": False, "detail": "That hosted server is online, but it isn't raphLLM 2.0 yet. Update the hosted gateway, or switch to Local."})
+        # A 2.0 gateway says model "raphllm:2.0" and version "2.0". The 1.2
+        # gateway says model "z-ai/glm-5.3:free" and has no version field.
+        # Accept both, so the online check works with either server.
+        if not isinstance(data, dict) or data.get("ok") is not True or not data.get("model"):
+            info.update({"ok": False, "detail": "That hosted server is online, but it did not say it is raphLLM. Update the hosted gateway, or switch to Local."})
             return info
         if data.get("key") is False:
             info.update({"ok": False, "detail": "Hosted raphLLM is online, but its model key isn't set on the server yet."})
             return info
         fallback_count = len(data.get("fallbacks")) if isinstance(data.get("fallbacks"), list) else 0
+        if not fallback_count and isinstance(data.get("models"), list):
+            fallback_count = max(0, len(data.get("models")) - 1)
         backup_text = " · %d fallbacks" % fallback_count if fallback_count else ""
         if deep:
             model = s.get("hostedModel") or "raphllm:2.0"
